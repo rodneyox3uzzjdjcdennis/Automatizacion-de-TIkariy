@@ -28,16 +28,24 @@ class Supabase:
             raise RuntimeError(f"Supabase {r.status_code}: {r.text[:500]}")
         return r
 
-    def upsert(self, tabla: str, filas: list[dict], conflicto: str) -> None:
+    def upsert(self, tabla: str, filas: list[dict], conflicto: str, devolver: str | None = None) -> list[dict]:
+        """Upsert por lotes. Con `devolver` (columnas separadas por coma) retorna esas columnas de cada fila."""
+        params = {"on_conflict": conflicto}
+        if devolver:
+            params["select"] = devolver
+        prefer = "resolution=merge-duplicates," + ("return=representation" if devolver else "return=minimal")
+        salida: list[dict] = []
         for i in range(0, len(filas), LOTE):
-            lote = filas[i:i + LOTE]
-            self._ok(self.s.post(
+            r = self._ok(self.s.post(
                 f"{self.url}/{tabla}",
-                params={"on_conflict": conflicto},
-                json=lote,
-                headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                params=params,
+                json=filas[i:i + LOTE],
+                headers={"Prefer": prefer},
                 timeout=120,
             ))
+            if devolver:
+                salida.extend(r.json())
+        return salida
 
     def insertar(self, tabla: str, fila: dict) -> dict:
         r = self._ok(self.s.post(f"{self.url}/{tabla}", json=fila,

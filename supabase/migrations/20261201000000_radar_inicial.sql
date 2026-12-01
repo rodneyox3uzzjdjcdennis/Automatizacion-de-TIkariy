@@ -7,31 +7,31 @@
 -- 1. Procesos normalizados de SECOP I y SECOP II
 -- ---------------------------------------------------------------------
 create table if not exists public.procesos (
-    id                        text primary key,          -- 'secop2:CO1.REQ.123' / 'secop1:26-13-148'
+    id                        bigint generated always as identity primary key,
     fuente                    text not null check (fuente in ('secop1', 'secop2')),
-    id_proceso                text not null,
-    referencia                text,
+    id_proceso                text not null,             -- 'CO1.REQ.123' (SECOP II) / '26-13-148' (SECOP I)
+    referencia                text not null,
     entidad                   text,
     nit_entidad               text,
     departamento              text,
     ciudad                    text,
     orden_entidad             text,
-    nombre                    text,
+    nombre                    text not null,
     descripcion               text,
-    modalidad                 text,
+    modalidad                 text not null,
     tipo_contrato             text,
-    estado                    text,
+    estado                    text not null,
     fase                      text,
-    precio_base               numeric,
-    fecha_publicacion         timestamp,                 -- hora de Colombia, tal como la publica SECOP
-    fecha_ultima_publicacion  timestamp,
+    precio_base               numeric not null check (precio_base >= 0),
+    fecha_publicacion         timestamp not null,        -- hora de Colombia, tal como la publica SECOP
+    fecha_ultima_publicacion  timestamp not null,
     fecha_cierre              timestamp,                 -- SECOP II: recepción de ofertas. SECOP I: no la trae
     unspsc_principal          text,                      -- 8 dígitos
     unspsc_adicionales        text[],
-    url                       text,
+    url                       text not null,
     proveedores_interesados   integer,
     respuestas                integer,
-    adjudicado                boolean,
+    adjudicado                boolean not null default false,
     proveedor_adjudicado      text,
     valor_adjudicado          numeric,
     raw                       jsonb,                     -- registro original (solo para candidatos)
@@ -39,7 +39,8 @@ create table if not exists public.procesos (
     actualizado               timestamptz not null default now(),
     busqueda                  tsvector generated always as (
         to_tsvector('spanish', coalesce(nombre, '') || ' ' || coalesce(descripcion, '') || ' ' || coalesce(entidad, ''))
-    ) stored
+    ) stored,
+    unique (fuente, id_proceso)                          -- clave natural: el bot hace upsert sobre ella
 );
 
 create index if not exists procesos_fecha_cierre_idx  on public.procesos (fecha_cierre);
@@ -62,7 +63,7 @@ create table if not exists public.perfiles (
 -- ---------------------------------------------------------------------
 create table if not exists public.analisis (
     id              bigint generated always as identity primary key,
-    proceso_id      text not null references public.procesos (id) on delete cascade,
+    proceso_id      bigint not null references public.procesos (id) on delete cascade,
     perfil_version  text not null references public.perfiles (version),
     relevante       boolean not null,
     nivel           text check (nivel in ('alta', 'media', 'baja')),
@@ -85,7 +86,7 @@ create index if not exists analisis_relevante_idx on public.analisis (relevante,
 -- 4. Seguimiento interno (lo edita el equipo desde el dashboard)
 -- ---------------------------------------------------------------------
 create table if not exists public.seguimiento (
-    proceso_id       text primary key references public.procesos (id) on delete cascade,
+    proceso_id       bigint primary key references public.procesos (id) on delete cascade,
     estado_interno   text not null default 'nuevo' check (estado_interno in
                      ('nuevo', 'en_revision', 'aprobado', 'descartado', 'presentado', 'ganado', 'perdido')),
     responsable      text,
@@ -112,8 +113,8 @@ create table if not exists public.corridas (
 -- 6. Directorio de entidades compradoras (se carga desde el Excel)
 -- ---------------------------------------------------------------------
 create table if not exists public.entidades (
-    id              text primary key,
-    nit             text,
+    id              bigint generated always as identity primary key,
+    nit             text unique,                         -- sin dígito de verificación
     nombre          text not null,
     categoria       text,
     orden           text,
@@ -131,7 +132,7 @@ create index if not exists entidades_nit_idx on public.entidades (nit);
 create or replace view public.v_bandeja
 with (security_invoker = true) as
 select
-    p.id, p.fuente, p.entidad, p.departamento, p.ciudad, p.nombre, p.descripcion,
+    p.id, p.fuente, p.id_proceso, p.referencia, p.entidad, p.departamento, p.ciudad, p.nombre, p.descripcion,
     p.modalidad, p.precio_base, p.fecha_publicacion, p.fecha_cierre, p.url,
     p.unspsc_principal, p.estado, p.fase,
     a.nivel, a.puntaje, a.motivo, a.coincidencias, a.urgente,

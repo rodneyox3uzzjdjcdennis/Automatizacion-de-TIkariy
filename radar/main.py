@@ -50,8 +50,36 @@ def procesar(registros: list[dict], filtro: Filtro, ahora: datetime) -> tuple[li
         fila["raw"] = raw if res.relevante else None
         fila["actualizado"] = marca
         procesos.append(fila)
-        analisis.append({"proceso_id": reg["id"], **res.a_fila()})
+        analisis.append({"clave": reg["clave"], **res.a_fila()})
     return procesos, analisis
+
+
+# Columnas NOT NULL de public.procesos (ver supabase/migrations). Un registro sin ellas tumbaría el lote entero.
+OBLIGATORIOS = ("id_proceso", "referencia", "nombre", "modalidad", "estado", "precio_base",
+                "fecha_publicacion", "fecha_ultima_publicacion", "url")
+
+
+def guardar(db, procesos: list[dict], analisis: list[dict]) -> int:
+    """Upsert de procesos por (fuente, id_proceso); con el id que asigna Postgres se enlaza analisis.
+    Devuelve cuántos procesos se omitieron por venir sin campos obligatorios."""
+    validos = []
+    for p in procesos:
+        faltan = [c for c in OBLIGATORIOS if p.get(c) in (None, "")]
+        if faltan:
+            log.warning("Omitido %s: faltan %s", p["clave"], faltan)
+        else:
+            validos.append(p)
+    omitidos = len(procesos) - len(validos)
+    procesos = validos
+    claves = {p["clave"] for p in procesos}
+    analisis = [a for a in analisis if a["clave"] in claves]
+    filas = [{k: v for k, v in p.items() if k != "clave"} for p in procesos]
+    ids = {(r["fuente"], r["id_proceso"]): r["id"]
+           for r in db.upsert("procesos", filas, "fuente,id_proceso", devolver="id,fuente,id_proceso")}
+    clave_a_id = {p["clave"]: ids[(p["fuente"], p["id_proceso"])] for p in procesos}
+    db.upsert("analisis", [{**{k: v for k, v in a.items() if k != "clave"}, "proceso_id": clave_a_id[a["clave"]]}
+                           for a in analisis], "proceso_id,perfil_version")
+    return omitidos
 
 
 def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None) -> tuple[list[dict], dict]:
@@ -63,7 +91,7 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
         for f in secop.leer_secop_ii(desde, excl, max_registros=max_reg):
             reg = secop.normalizar_secop_ii(f)
             reg["_raw"] = f
-            por_id[reg["id"]] = reg            # si hay duplicados, gana la última versión
+            por_id[reg["clave"]] = reg            # si hay duplicados, gana la última versión
             n += 1
         stats["secop2_leidos"] = n
         log.info("SECOP II: %s registros leídos", n)
@@ -72,7 +100,7 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
         for f in secop.leer_secop_i(desde, max_registros=max_reg):
             reg = secop.normalizar_secop_i(f)
             reg["_raw"] = f
-            por_id[reg["id"]] = reg
+            por_id[reg["clave"]] = reg
             n += 1
         stats["secop1_leidos"] = n
         log.info("SECOP I: %s registros leídos", n)
@@ -82,14 +110,14 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
 def escribir_csv(procesos: list[dict], analisis: list[dict], carpeta: Path) -> Path:
     carpeta.mkdir(parents=True, exist_ok=True)
     ruta = carpeta / f"candidatos_{ahora_colombia():%Y%m%d_%H%M}.csv"
-    por_id = {p["id"]: p for p in procesos}
+    por_id = {p["clave"]: p for p in procesos}
     filas = sorted((a for a in analisis if a["relevante"]), key=lambda a: -a["puntaje"])
     with ruta.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(["nivel", "puntaje", "urgente", "fuente", "entidad", "departamento", "nombre",
                     "modalidad", "precio_base", "fecha_cierre", "motivo", "url"])
         for a in filas:
-            p = por_id[a["proceso_id"]]
+            p = por_id[a["clave"]]
             w.writerow([a["nivel"], a["puntaje"], "sí" if a["urgente"] else "", p["fuente"], p["entidad"],
                         p["departamento"], (p["nombre"] or "")[:300], p["modalidad"], p["precio_base"],
                         p["fecha_cierre"], a["motivo"], p["url"]])
@@ -97,7 +125,7 @@ def escribir_csv(procesos: list[dict], analisis: list[dict], carpeta: Path) -> P
 
 
 def resumen_markdown(stats: dict, analisis: list[dict], procesos: list[dict]) -> str:
-    por_id = {p["id"]: p for p in procesos}
+    por_id = {p["clave"]: p for p in procesos}
     rel = sorted((a for a in analisis if a["relevante"]), key=lambda a: -a["puntaje"])
     lineas = [
         "## Radar Tikariy",
@@ -110,7 +138,7 @@ def resumen_markdown(stats: dict, analisis: list[dict], procesos: list[dict]) ->
         "|---|---|---|---|---|",
     ]
     for a in rel[:25]:
-        p = por_id[a["proceso_id"]]
+        p = por_id[a["clave"]]
         nombre = (p["nombre"] or "").replace("|", " ")[:90]
         enlace = f"[{nombre}]({p['url']})" if p["url"] else nombre
         lineas.append(f"| {a['nivel']} | {a['puntaje']} | {(p['entidad'] or '')[:40]} | {enlace} | {p['fecha_cierre'] or '—'} |")
@@ -174,8 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         })
 
         if db:
-            db.upsert("procesos", procesos, "id")
-            db.upsert("analisis", analisis, "proceso_id,perfil_version")
+            stats["omitidos_db"] = guardar(db, procesos, analisis)
             db.cerrar_corrida(corrida, "ok", stats)
 
         ruta = escribir_csv(procesos, analisis, Path(args.salida))

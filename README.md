@@ -40,7 +40,7 @@ Revisa el resultado en:
 
 ```bash
 pip install -r requirements.txt
-python -m unittest discover tests          # 19 pruebas
+python -m unittest discover tests          # 20 pruebas
 python -m radar.main --dias 2 --sin-db     # consulta real sin escribir en Supabase → salida/*.csv
 ```
 

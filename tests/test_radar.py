@@ -5,7 +5,7 @@ from pathlib import Path
 
 from radar import secop
 from radar.filtro import Filtro, normalizar_texto
-from radar.main import cargar_perfil, procesar
+from radar.main import cargar_perfil, guardar, procesar
 
 PERFIL, VERSION = cargar_perfil(Path(__file__).resolve().parent.parent / "config" / "perfil.yaml")
 AHORA = datetime(2026, 12, 1, 12, 0)
@@ -41,14 +41,14 @@ SECOP_I_REAL = {
 
 def proc(nombre, modalidad="Mínima cuantía", precio=40_000_000, depto="Boyacá", cierre="2026-12-10T10:00:00",
          unspsc=None):
-    return {"id": "x", "nombre": nombre, "descripcion": nombre, "modalidad": modalidad, "precio_base": precio,
+    return {"clave": "x", "nombre": nombre, "descripcion": nombre, "modalidad": modalidad, "precio_base": precio,
             "departamento": depto, "fecha_cierre": cierre, "unspsc_principal": unspsc, "unspsc_adicionales": []}
 
 
 class TestNormalizacion(unittest.TestCase):
     def test_secop_ii(self):
         r = secop.normalizar_secop_ii(SECOP_II_REAL)
-        self.assertEqual(r["id"], "secop2:CO1.REQ.11388782")
+        self.assertEqual(r["clave"], "secop2:CO1.REQ.11388782")
         self.assertEqual(r["unspsc_principal"], "80111600")
         self.assertEqual(r["unspsc_adicionales"], ["80111600", "80111620"])
         self.assertEqual(r["precio_base"], 10_000_000)
@@ -60,7 +60,7 @@ class TestNormalizacion(unittest.TestCase):
 
     def test_secop_i(self):
         r = secop.normalizar_secop_i(SECOP_I_REAL)
-        self.assertEqual(r["id"], "secop1:26-13-14848871")
+        self.assertEqual(r["clave"], "secop1:26-13-14848871")
         self.assertEqual(r["unspsc_principal"], "81101500")
         self.assertEqual(r["precio_base"], 49_000_000)
         self.assertIsNone(r["fecha_cierre"])
@@ -149,6 +149,34 @@ class TestProcesar(unittest.TestCase):
         self.assertIsNone(procesos[0]["raw"])           # no relevante → no guarda el original
         self.assertFalse(analisis[0]["relevante"])
         self.assertEqual(set(procesos[0]), set(secop.normalizar_secop_ii(SECOP_II_REAL)) | {"raw", "actualizado"})
+
+
+class DBFalsa:
+    def __init__(self):
+        self.llamadas = {}
+
+    def upsert(self, tabla, filas, conflicto, devolver=None):
+        self.llamadas[tabla] = (filas, conflicto)
+        if not devolver:
+            return []
+        return [{"id": 100 + i, "fuente": f["fuente"], "id_proceso": f["id_proceso"]} for i, f in enumerate(filas)]
+
+
+class TestGuardar(unittest.TestCase):
+    def test_enlaza_ids_y_omite_incompletos(self):
+        reg = dict(secop.normalizar_secop_ii(SECOP_II_REAL), fecha_ultima_publicacion="2026-11-20T00:00:00")
+        malo = dict(reg, clave="secop2:otro", id_proceso="otro", nombre=None)
+        procesos, analisis = procesar([reg, malo], Filtro(PERFIL), AHORA)
+        db = DBFalsa()
+        self.assertEqual(guardar(db, procesos, analisis), 1)
+        filas_p, conflicto_p = db.llamadas["procesos"]
+        filas_a, conflicto_a = db.llamadas["analisis"]
+        self.assertEqual(conflicto_p, "fuente,id_proceso")
+        self.assertEqual(len(filas_p), 1)
+        self.assertNotIn("clave", filas_p[0])
+        self.assertEqual(conflicto_a, "proceso_id,perfil_version")
+        self.assertEqual([a["proceso_id"] for a in filas_a], [100])
+        self.assertNotIn("clave", filas_a[0])
 
 
 if __name__ == "__main__":

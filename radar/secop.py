@@ -153,7 +153,7 @@ def unspsc_lista(valor: Any) -> list[str]:
 
 def normalizar_secop_ii(f: dict) -> dict:
     return {
-        "id": f"secop2:{f.get('id_del_proceso')}",
+        "clave": f"secop2:{f.get('id_del_proceso')}",
         "fuente": "secop2",
         "id_proceso": f.get("id_del_proceso"),
         "referencia": _txt(f.get("referencia_del_proceso")),
@@ -188,7 +188,7 @@ def normalizar_secop_i(f: dict) -> dict:
     principal = unspsc((clase + "00") if clase and len(clase) == 6 else f.get("id_objeto_a_contratar"))
     detalle = _txt(f.get("detalle_del_objeto_a_contratar"))
     return {
-        "id": f"secop1:{f.get('uid')}",
+        "clave": f"secop1:{f.get('uid')}",
         "fuente": "secop1",
         "id_proceso": f.get("uid"),
         "referencia": _txt(f.get("numero_de_proceso")),
