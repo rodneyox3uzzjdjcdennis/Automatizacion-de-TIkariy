@@ -40,7 +40,7 @@ Revisa el resultado en:
 
 ```bash
 pip install -r requirements.txt
-python -m unittest discover tests          # 20 pruebas
+python -m unittest discover tests          # 23 pruebas
 python -m radar.main --dias 2 --sin-db     # consulta real sin escribir en Supabase → salida/*.csv
 ```
 
@@ -72,12 +72,32 @@ Ningún proceso se borra: los descartados quedan en `analisis` con su `motivo`, 
 ## Pendientes y advertencias
 
 - **Rezago de datos abiertos.** Los datasets se actualizan una vez al día. Por eso el bot relee 3 días en cada corrida. Durante 2 semanas hay que comparar contra los correos de Leadcitaciones: todo lo que llegue allí debe estar en `procesos`.
-- **Hora de cierre.** `fecha_de_recepcion_de` llega sin zona horaria y se guarda tal cual. Se vieron cierres a las 03:00 o 04:30, que pueden estar en UTC. Hay que comparar 2 o 3 procesos contra su página en SECOP; si están en UTC se ajusta en `radar/secop.py`.
+- **Hora de cierre (verificado el 2026-12-01).** `fecha_de_recepcion_de` llega sin zona horaria y está en **hora de Colombia**. En 15.138 procesos los cierres se concentran a las 8:00, 10:00 y 17:00, con un bajón a las 13:00 (almuerzo). Si estuvieran en UTC, el patrón aparecería corrido 5 horas. Los cierres de madrugada son 42 casos aislados de la fuente.
 - **SECOP I no trae fecha de cierre** en datos abiertos. Esos procesos aparecen con cierre vacío y hay que verificarlo en el enlace.
 - **Códigos UNSPSC.** Las familias de `perfil.yaml` hay que confirmarlas contra el RUP real de Tikariy.
 - **Repositorio privado.** Mantén el repositorio privado: GitHub desactiva los cron de repositorios públicos sin actividad en 60 días.
 
+## Boletín diario por correo
+
+Todos los días a las 7:30 a. m. (hora Colombia), `.github/workflows/boletin.yml` envía un correo con dos secciones:
+- **Cierran pronto:** relevantes de nivel alta o media que cierran en `dias_urgente` días o menos (ver `perfil.yaml`).
+- **Nuevos:** candidatos de nivel alta o media que aparecieron en las últimas 24 horas.
+
+Cada sección muestra máximo 30 procesos. Si no hay novedades, no se envía nada.
+
+Para activarlo, crea estos *repository secrets* además de los de Supabase:
+
+| Secret | Ejemplo con Gmail |
+|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` (opcional) |
+| `SMTP_USER` | la cuenta que envía |
+| `SMTP_PASSWORD` | contraseña de aplicación de Google (Cuenta → Seguridad → Verificación en dos pasos → Contraseñas de aplicaciones) |
+| `BOLETIN_PARA` | `ana@tikariy.com,luis@tikariy.com` |
+| `BOLETIN_DE` | opcional; por defecto `SMTP_USER` |
+
+Para verlo sin enviarlo: `python -m radar.boletin --vista-previa salida/boletin.html`.
+
 ## Siguiente fase
 1. Análisis con IA de los relevantes: resumen, línea de Tikariy, riesgos y decisión AVANZAR / REVISAR / DESCARTAR (columnas ya creadas en `analisis`).
-2. Boletín diario por correo y alerta para los urgentes.
-3. Dashboard (Next.js + Supabase Auth) sobre `v_bandeja` y `seguimiento`.
+2. Dashboard (Next.js + Supabase Auth) sobre `v_bandeja` y `seguimiento`.

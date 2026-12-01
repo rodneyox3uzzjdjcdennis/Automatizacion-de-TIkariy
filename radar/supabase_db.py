@@ -56,6 +56,17 @@ class Supabase:
         self._ok(self.s.patch(f"{self.url}/{tabla}", params=filtro, json=cambios,
                               headers={"Prefer": "return=minimal"}, timeout=60))
 
+    def leer(self, tabla: str, params: dict[str, str]) -> list[dict]:
+        """GET paginado (PostgREST devuelve máximo 1000 filas por llamada)."""
+        filas: list[dict] = []
+        while True:
+            r = self._ok(self.s.get(f"{self.url}/{tabla}", params=params,
+                                    headers={"Range": f"{len(filas)}-{len(filas) + 999}"}, timeout=60))
+            pagina = r.json()
+            filas.extend(pagina)
+            if len(pagina) < 1000:
+                return filas
+
     def ultima_corrida_ok(self) -> dict | None:
         r = self._ok(self.s.get(f"{self.url}/corridas", params={
             "estado": "eq.ok", "order": "iniciada.desc", "limit": 1,
