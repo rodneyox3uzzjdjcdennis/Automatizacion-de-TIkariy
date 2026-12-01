@@ -1,0 +1,73 @@
+"""Escritura en Supabase por su API REST (PostgREST), sin dependencias extra."""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+
+log = logging.getLogger(__name__)
+LOTE = 500
+
+
+class Supabase:
+    def __init__(self, url: str | None = None, key: str | None = None):
+        self.url = (url or os.environ["SUPABASE_URL"]).rstrip("/") + "/rest/v1"
+        key = key or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+        self.s = requests.Session()
+        self.s.headers.update({
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        })
+
+    def _ok(self, r: requests.Response) -> requests.Response:
+        if r.status_code >= 400:
+            raise RuntimeError(f"Supabase {r.status_code}: {r.text[:500]}")
+        return r
+
+    def upsert(self, tabla: str, filas: list[dict], conflicto: str) -> None:
+        for i in range(0, len(filas), LOTE):
+            lote = filas[i:i + LOTE]
+            self._ok(self.s.post(
+                f"{self.url}/{tabla}",
+                params={"on_conflict": conflicto},
+                json=lote,
+                headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+                timeout=120,
+            ))
+
+    def insertar(self, tabla: str, fila: dict) -> dict:
+        r = self._ok(self.s.post(f"{self.url}/{tabla}", json=fila,
+                                 headers={"Prefer": "return=representation"}, timeout=60))
+        return r.json()[0]
+
+    def actualizar(self, tabla: str, filtro: dict[str, str], cambios: dict) -> None:
+        self._ok(self.s.patch(f"{self.url}/{tabla}", params=filtro, json=cambios,
+                              headers={"Prefer": "return=minimal"}, timeout=60))
+
+    def ultima_corrida_ok(self) -> dict | None:
+        r = self._ok(self.s.get(f"{self.url}/corridas", params={
+            "estado": "eq.ok", "order": "iniciada.desc", "limit": 1,
+            "select": "id,iniciada,desde"}, timeout=60))
+        filas = r.json()
+        return filas[0] if filas else None
+
+    # ------------------------------------------------------------------
+    def guardar_perfil(self, version: str, contenido: dict) -> None:
+        self.upsert("perfiles", [{"version": version, "contenido": contenido}], "version")
+
+    def iniciar_corrida(self, desde: datetime, version: str) -> int:
+        return self.insertar("corridas", {"desde": desde.isoformat(timespec="seconds"),
+                                          "perfil_version": version})["id"]
+
+    def cerrar_corrida(self, id_: int, estado: str, estadisticas: dict[str, Any] | None = None,
+                       error: str | None = None) -> None:
+        self.actualizar("corridas", {"id": f"eq.{id_}"}, {
+            "estado": estado,
+            "terminada": datetime.now(timezone.utc).isoformat(),
+            "estadisticas": estadisticas,
+            "error": error,
+        })

@@ -1,0 +1,197 @@
+"""Radar Tikariy · ingesta de SECOP I y II, filtro y carga a Supabase.
+
+Uso:
+  python -m radar.main                      # incremental desde la última corrida exitosa
+  python -m radar.main --dias 30            # recarga los últimos 30 días
+  python -m radar.main --dias 2 --sin-db    # prueba sin Supabase: solo genera el CSV
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import logging
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+
+from radar import secop
+from radar.filtro import Filtro
+
+log = logging.getLogger("radar")
+COLOMBIA = timezone(timedelta(hours=-5))   # Colombia no tiene horario de verano
+RAIZ = Path(__file__).resolve().parent.parent
+# Datos abiertos se cargan con ~1 día de rezago: un proceso publicado hoy aparece mañana
+# con su fecha original. Por eso cada corrida relee 3 días hacia atrás (el upsert es idempotente).
+MARGEN = timedelta(days=3)
+
+
+def ahora_colombia() -> datetime:
+    return datetime.now(COLOMBIA).replace(tzinfo=None)
+
+
+def cargar_perfil(ruta: Path) -> tuple[dict, str]:
+    datos = ruta.read_bytes()
+    return yaml.safe_load(datos), hashlib.sha1(datos).hexdigest()[:10]
+
+
+def procesar(registros: list[dict], filtro: Filtro, ahora: datetime) -> tuple[list[dict], list[dict]]:
+    """Recibe registros normalizados (con clave '_raw') y devuelve filas para procesos y analisis."""
+    procesos, analisis = [], []
+    marca = datetime.now(timezone.utc).isoformat()
+    for reg in registros:
+        raw = reg.pop("_raw", None)
+        res = filtro.evaluar(reg, ahora)
+        fila = dict(reg)
+        fila["raw"] = raw if res.relevante else None
+        fila["actualizado"] = marca
+        procesos.append(fila)
+        analisis.append({"proceso_id": reg["id"], **res.a_fila()})
+    return procesos, analisis
+
+
+def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None) -> tuple[list[dict], dict]:
+    por_id: dict[str, dict] = {}
+    stats = {}
+    if "secop2" in fuentes:
+        n = 0
+        excl = perfil["modalidades"].get("excluir_en_consulta_secop_ii", [])
+        for f in secop.leer_secop_ii(desde, excl, max_registros=max_reg):
+            reg = secop.normalizar_secop_ii(f)
+            reg["_raw"] = f
+            por_id[reg["id"]] = reg            # si hay duplicados, gana la última versión
+            n += 1
+        stats["secop2_leidos"] = n
+        log.info("SECOP II: %s registros leídos", n)
+    if "secop1" in fuentes:
+        n = 0
+        for f in secop.leer_secop_i(desde, max_registros=max_reg):
+            reg = secop.normalizar_secop_i(f)
+            reg["_raw"] = f
+            por_id[reg["id"]] = reg
+            n += 1
+        stats["secop1_leidos"] = n
+        log.info("SECOP I: %s registros leídos", n)
+    return list(por_id.values()), stats
+
+
+def escribir_csv(procesos: list[dict], analisis: list[dict], carpeta: Path) -> Path:
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"candidatos_{ahora_colombia():%Y%m%d_%H%M}.csv"
+    por_id = {p["id"]: p for p in procesos}
+    filas = sorted((a for a in analisis if a["relevante"]), key=lambda a: -a["puntaje"])
+    with ruta.open("w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh)
+        w.writerow(["nivel", "puntaje", "urgente", "fuente", "entidad", "departamento", "nombre",
+                    "modalidad", "precio_base", "fecha_cierre", "motivo", "url"])
+        for a in filas:
+            p = por_id[a["proceso_id"]]
+            w.writerow([a["nivel"], a["puntaje"], "sí" if a["urgente"] else "", p["fuente"], p["entidad"],
+                        p["departamento"], (p["nombre"] or "")[:300], p["modalidad"], p["precio_base"],
+                        p["fecha_cierre"], a["motivo"], p["url"]])
+    return ruta
+
+
+def resumen_markdown(stats: dict, analisis: list[dict], procesos: list[dict]) -> str:
+    por_id = {p["id"]: p for p in procesos}
+    rel = sorted((a for a in analisis if a["relevante"]), key=lambda a: -a["puntaje"])
+    lineas = [
+        "## Radar Tikariy",
+        f"- Ventana desde: {stats.get('desde')}",
+        f"- Leídos: {stats.get('total_leidos', 0)} · Relevantes: {len(rel)} "
+        f"(alta {sum(a['nivel'] == 'alta' for a in rel)}, media {sum(a['nivel'] == 'media' for a in rel)}, "
+        f"baja {sum(a['nivel'] == 'baja' for a in rel)}) · Urgentes: {sum(a['urgente'] for a in rel)}",
+        "",
+        "| Nivel | Pts | Entidad | Proceso | Cierre |",
+        "|---|---|---|---|---|",
+    ]
+    for a in rel[:25]:
+        p = por_id[a["proceso_id"]]
+        nombre = (p["nombre"] or "").replace("|", " ")[:90]
+        enlace = f"[{nombre}]({p['url']})" if p["url"] else nombre
+        lineas.append(f"| {a['nivel']} | {a['puntaje']} | {(p['entidad'] or '')[:40]} | {enlace} | {p['fecha_cierre'] or '—'} |")
+    return "\n".join(lineas)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Radar de licitaciones Tikariy")
+    ap.add_argument("--dias", type=int, help="Leer los últimos N días (ignora la última corrida)")
+    ap.add_argument("--desde", help="Fecha inicial YYYY-MM-DD (hora Colombia)")
+    ap.add_argument("--fuentes", default="secop2,secop1", help="secop2,secop1")
+    ap.add_argument("--sin-db", action="store_true", help="No escribir en Supabase; solo CSV")
+    ap.add_argument("--max", type=int, help="Máximo de registros por fuente (para pruebas)")
+    ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
+    ap.add_argument("--salida", default=str(RAIZ / "salida"))
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    perfil, version = cargar_perfil(Path(args.perfil))
+    filtro = Filtro(perfil)
+    ahora = ahora_colombia()
+
+    db = None
+    if not args.sin_db:
+        from radar.supabase_db import Supabase
+        db = Supabase()
+
+    # Ventana de lectura
+    if args.desde:
+        desde = datetime.fromisoformat(args.desde)
+    elif args.dias:
+        desde = ahora - timedelta(days=args.dias)
+    else:
+        ultima = db.ultima_corrida_ok() if db else None
+        if ultima:
+            iniciada = datetime.fromisoformat(ultima["iniciada"]).astimezone(COLOMBIA).replace(tzinfo=None)
+            desde = iniciada - MARGEN
+        else:
+            desde = ahora - timedelta(days=2)
+    log.info("Perfil %s · leyendo desde %s (hora Colombia)", version, desde)
+
+    corrida = None
+    if db:
+        db.guardar_perfil(version, perfil)
+        corrida = db.iniciar_corrida(desde, version)
+
+    try:
+        fuentes = [f.strip() for f in args.fuentes.split(",") if f.strip()]
+        registros, stats = leer_fuentes(fuentes, desde, perfil, args.max)
+        procesos, analisis = procesar(registros, filtro, ahora)
+        for a in analisis:
+            a["perfil_version"] = version
+
+        stats.update({
+            "desde": desde.isoformat(timespec="minutes"),
+            "total_leidos": len(procesos),
+            "relevantes": sum(a["relevante"] for a in analisis),
+            "alta": sum(a["nivel"] == "alta" for a in analisis),
+            "media": sum(a["nivel"] == "media" for a in analisis),
+            "urgentes": sum(a["urgente"] for a in analisis),
+        })
+
+        if db:
+            db.upsert("procesos", procesos, "id")
+            db.upsert("analisis", analisis, "proceso_id,perfil_version")
+            db.cerrar_corrida(corrida, "ok", stats)
+
+        ruta = escribir_csv(procesos, analisis, Path(args.salida))
+        md = resumen_markdown(stats, analisis, procesos)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                fh.write(md + "\n")
+        log.info("Listo: %s", json.dumps(stats, ensure_ascii=False))
+        log.info("CSV de candidatos: %s", ruta)
+        return 0
+    except Exception as e:
+        log.exception("La corrida falló")
+        if db and corrida:
+            db.cerrar_corrida(corrida, "error", error=str(e)[:2000])
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

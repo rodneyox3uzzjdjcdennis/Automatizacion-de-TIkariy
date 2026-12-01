@@ -1,0 +1,228 @@
+# Perfil de búsqueda de Tikariy SAS
+# v1 · 2026-12-01 · Basado en las 83 palabras configuradas en Leadcitaciones,
+# reorganizadas por niveles para bajar el ruido.
+#
+# Cómo decide el filtro (ver radar/filtro.py):
+#   1. Descarta por modalidad, cuantía o proceso ya cerrado.
+#   2. RELEVANTE si aparece un término de PRODUCTO o un código UNSPSC del perfil.
+#   3. RELEVANTE si aparece un término de CONTEXTO junto con uno de COMPRA
+#      (ej. "dotación" + "primera infancia"). Ninguno de los dos sirve solo.
+#   4. Si hay un término de EXCLUSIÓN (obra, interventoría, servicios…) y no hay
+#      producto ni UNSPSC, se descarta con motivo.
+# Todo se compara sin tildes ni mayúsculas, y acepta plural (s / es).
+
+modalidades:
+  # Se descartan las modalidades que contengan alguno de estos textos…
+  excluir_si_contiene:
+    - contratacion directa
+    - regimen especial
+    - enajenacion
+    - subasta de prueba
+    - concurso de meritos
+  # …salvo que además contengan alguno de estos.
+  salvo_si_contiene:
+    - con ofertas
+  # Modalidades de SECOP II que se excluyen ya desde la consulta a datos abiertos
+  # (bajan el volumen de descarga de miles a cientos de registros por día).
+  excluir_en_consulta_secop_ii:
+    - Contratación directa
+    - Contratación régimen especial
+    - Enajenación de bienes con sobre cerrado
+    - Enajenación de bienes con subasta
+    - Subasta de prueba
+
+cuantia:
+  minimo: 5000000        # COP
+  maximo: 3000000000     # COP
+  # Si el proceso no trae precio (0 o vacío) no se descarta: se marca para revisar.
+
+regiones:
+  prioritarias:
+    - distrito capital de bogota
+    - bogota
+    - cundinamarca
+    - boyaca
+    - meta
+    - tolima
+  filtro_duro: false     # true = descartar todo lo que no esté en estas regiones
+
+cierre:
+  dias_urgente: 3        # cierre en ≤ N días → marcado como urgente
+
+# Familias UNSPSC (4 dígitos) de las líneas de Tikariy. Pendiente confirmar
+# contra el RUP real y el clasificador de Colombia Compra.
+unspsc_familias:
+  "6010": Material didáctico y de enseñanza
+  "6011": Material educativo y para el aula
+  "6012": Arte y manualidades
+  "6013": Instrumentos musicales
+  "6014": Juguetes y juegos
+  "4916": Equipo deportivo de campo y cancha
+  "4917": Gimnasia y boxeo
+  "4920": Equipo para acondicionamiento físico
+  "4922": Equipo deportivo y accesorios
+  "4924": Equipo de recreación y parques infantiles
+  "5215": Utensilios de cocina domésticos (menaje)
+  "5610": Muebles de alojamiento
+  "5612": Mobiliario institucional, escolar y educativo
+  "5510": Material impreso (libros)
+  "4412": Suministros de oficina
+  "1411": Productos de papel
+
+terminos:
+  # PRODUCTO: describen lo que vende Tikariy. Uno solo basta.
+  producto:
+    # Didáctico y pedagógico
+    - material didactico
+    - didactico
+    - material pedagogico
+    - material educativo
+    - material impreso educativo
+    - kit pedagogico
+    - kits pedagogicos
+    - kit escolar
+    - kits escolares
+    - recursos pedagogicos
+    - herramientas pedagogicas
+    - cartillas pedagogicas
+    - accesorios educativos
+    - suministros educativos
+    - suministro educativo
+    - canasta educativa
+    - material montessori
+    - material de encaje
+    - juegos de construccion
+    - juegos didacticos
+    - ludoteca
+    # Juguetes
+    - juguete
+    - jugueteria
+    # Psicomotor, sensorial y deportivo
+    - material sensorial
+    - psicomotricidad
+    - psicomotor
+    - estimulacion temprana
+    - modulos de espuma
+    - gimnasio de espuma
+    - colchoneta
+    - dotacion deportiva
+    - implementos deportivos
+    - rincones de juego
+    - parque infantil
+    # Musical
+    - instrumentos musicales
+    # Mobiliario
+    - mobiliario infantil
+    - mobiliario escolar
+    - mobiliario preescolar
+    - cama apilable
+    # Literatura y papelería
+    - literatura infantil
+    - utiles escolares
+    - papeleria
+    # Menaje
+    - menaje
+    # Dotaciones explícitas del sector
+    - dotacion infantil
+    - dotacion escolar
+    - dotacion educativa
+    - dotacion primera infancia
+    - dotacion hogar infantil
+    - dotacion icbf
+    - materiales icbf
+    - equipamiento infantil
+    - equipamiento escolar
+    - ambientes de aprendizaje
+
+  # CONTEXTO: población o programa. Solo cuenta si viene con un término de COMPRA.
+  contexto:
+    - primera infancia
+    - educacion inicial
+    - desarrollo infantil
+    - centro de desarrollo infantil
+    - cdi
+    - uds
+    - hogar infantil
+    - hogares infantiles
+    - hogares comunitarios
+    - jardin infantil
+    - preescolar
+    - transicion
+    - icbf
+    - infancia
+    - ninez
+    - ninos
+    - ninas
+    - dia del nino
+    - derechos del nino
+    - atencion integral
+    - actividades recreativas
+    - ludicas
+    - institucion educativa
+    - instituciones educativas
+    - sede educativa
+    - estudiantes
+    - discapacidad
+    - srpa
+
+  # COMPRA: indican adquisición de bienes.
+  compra:
+    - dotacion
+    - suministro
+    - adquisicion
+    - compra
+    - equipamiento
+    - kit
+    - elementos
+    - materiales
+    - entrega de
+
+  # EXCLUSIÓN: obra civil y servicios que Tikariy no presta.
+  exclusion:
+    - interventoria
+    - obra
+    - obras
+    - construccion de
+    - adecuacion
+    - mejoramiento
+    - remodelacion
+    - mantenimiento
+    - infraestructura
+    - estudios y disenos
+    - consultoria
+    - prestacion de servicios profesionales
+    - servicios profesionales
+    - apoyo a la gestion
+    - operador logistico
+    - apoyo logistico
+    - transporte escolar
+    - alimentacion escolar
+    - programa de alimentacion
+    - raciones
+    - combustible
+    - vigilancia
+    - aseo y cafeteria
+    - arrendamiento
+    - alquiler
+    - seguros
+    - polizas
+    - licencias
+    - software
+    - medicamentos
+    - vestido y calzado
+    - calzado de labor
+    - uniformes
+    - pruebas externas
+    - pruebas saber
+
+puntaje:
+  producto: 40              # al menos un término de producto
+  producto_extra: 10        # dos o más términos de producto distintos
+  unspsc: 25                # código UNSPSC del perfil
+  contexto_compra: 20       # contexto + compra (si no hubo producto)
+  contexto_bono: 10         # contexto presente además del producto
+  region_prioritaria: 10
+  cuantia_en_rango: 10
+  penalizacion_exclusion: -30
+  umbral_alta: 60
+  umbral_media: 35

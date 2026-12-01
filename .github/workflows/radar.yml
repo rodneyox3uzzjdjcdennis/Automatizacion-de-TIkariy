@@ -1,0 +1,51 @@
+name: Radar SECOP
+
+on:
+  schedule:
+    # Cada 3 horas, al minuto 17 (hora UTC). En Colombia: 2:17, 5:17, 8:17, 11:17, 14:17, 17:17, 20:17, 23:17
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Releer los últimos N días (vacío = incremental)"
+        required: false
+        default: ""
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Ejecutar radar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+        run: |
+          if [ -n "${{ github.event.inputs.dias }}" ]; then
+            python -m radar.main --dias "${{ github.event.inputs.dias }}"
+          else
+            python -m radar.main
+          fi
+
+      - name: Guardar CSV de candidatos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidatos-${{ github.run_number }}
+          path: salida/*.csv
+          retention-days: 14
+          if-no-files-found: ignore

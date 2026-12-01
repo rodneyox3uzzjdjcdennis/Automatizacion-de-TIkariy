@@ -1,0 +1,155 @@
+"""Pruebas con registros reales de datos.gov.co (tomados el 2026-12-01) y casos de texto."""
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from radar import secop
+from radar.filtro import Filtro, normalizar_texto
+from radar.main import cargar_perfil, procesar
+
+PERFIL, VERSION = cargar_perfil(Path(__file__).resolve().parent.parent / "config" / "perfil.yaml")
+AHORA = datetime(2026, 12, 1, 12, 0)
+
+# --- Registros reales (recortados) -------------------------------------------
+SECOP_II_REAL = {
+    "entidad": "ALCALDÍA DISTRITAL DE SANTA MARTA", "nit_entidad": "891780009",
+    "departamento_entidad": "Magdalena", "ciudad_entidad": "Santa Marta", "ordenentidad": "Territorial",
+    "id_del_proceso": "CO1.REQ.11388782", "referencia_del_proceso": "PS-002693-2026",
+    "nombre_del_procedimiento": "PRESTACIÓN DE SERVICIOS PROFESIONALES DE ABOGADO ESPECIALISTA",
+    "descripci_n_del_procedimiento": "PRESTACIÓN DE SERVICIOS PROFESIONALES DE ABOGADO\nESPECIALISTA",
+    "precio_base": "10000000", "modalidad_de_contratacion": "Contratación directa",
+    "estado_del_procedimiento": "Borrador", "adjudicado": "No", "valor_total_adjudicacion": "0",
+    "nombre_del_proveedor": "No Definido", "codigo_principal_de_categoria": "V1.80111600",
+    "categorias_adicionales": "V180111600, V180111620",
+    "urlproceso": {"url": "https://community.secop.gov.co/STS/Users/Login/Index"},
+    "fecha_de_publicacion_del": "2026-11-27T16:51:43.801",
+    "fecha_de_recepcion_de": "2026-12-01T04:30:00.000",
+}
+
+SECOP_I_REAL = {
+    "uid": "26-13-14848871", "nombre_entidad": "HUILA - ALCALDÍA MUNICIPIO DE COLOMBIA",
+    "nit_de_la_entidad": "899999466-8", "modalidad_de_contratacion": "Contratación Mínima Cuantía",
+    "estado_del_proceso": "Convocado", "id_objeto_a_contratar": "81000000",
+    "detalle_del_objeto_a_contratar": "INTERVENTORIA TECNICA, ADMINISTRATIVA Y FINANCIERA AL CONVENIO "
+                                      "PARA LA CONSTRUCCION DE AULAS EN LA INSTITUCION EDUCATIVA PABLO VI",
+    "fecha_de_cargue_en_el_secop": "2026-11-21T00:00:00.000", "ultima_actualizacion": "2026-11-28T00:00:00.000",
+    "numero_de_proceso": "IPMC-025 DEL 2026", "cuantia_proceso": "49000000", "id_familia": "8110",
+    "id_clase": "811015", "departamento_entidad": "Huila",
+    "ruta_proceso_en_secop_i": "https://www.contratos.gov.co/consultas/detalleProceso.do?numConstancia=26-13-14848871",
+}
+
+
+def proc(nombre, modalidad="Mínima cuantía", precio=40_000_000, depto="Boyacá", cierre="2026-12-10T10:00:00",
+         unspsc=None):
+    return {"id": "x", "nombre": nombre, "descripcion": nombre, "modalidad": modalidad, "precio_base": precio,
+            "departamento": depto, "fecha_cierre": cierre, "unspsc_principal": unspsc, "unspsc_adicionales": []}
+
+
+class TestNormalizacion(unittest.TestCase):
+    def test_secop_ii(self):
+        r = secop.normalizar_secop_ii(SECOP_II_REAL)
+        self.assertEqual(r["id"], "secop2:CO1.REQ.11388782")
+        self.assertEqual(r["unspsc_principal"], "80111600")
+        self.assertEqual(r["unspsc_adicionales"], ["80111600", "80111620"])
+        self.assertEqual(r["precio_base"], 10_000_000)
+        self.assertEqual(r["fecha_cierre"], "2026-12-01T04:30:00")
+        self.assertIsNone(r["proveedor_adjudicado"])
+        self.assertIsNone(r["valor_adjudicado"])
+        self.assertFalse(r["adjudicado"])
+        self.assertTrue(r["url"].startswith("https://community.secop.gov.co"))
+
+    def test_secop_i(self):
+        r = secop.normalizar_secop_i(SECOP_I_REAL)
+        self.assertEqual(r["id"], "secop1:26-13-14848871")
+        self.assertEqual(r["unspsc_principal"], "81101500")
+        self.assertEqual(r["precio_base"], 49_000_000)
+        self.assertIsNone(r["fecha_cierre"])
+
+    def test_texto(self):
+        self.assertEqual(normalizar_texto("DOTACIÓN de Niños—ICBF!"), "dotacion de ninos icbf")
+
+
+class TestFiltro(unittest.TestCase):
+    f = Filtro(PERFIL)
+
+    def assertRelevante(self, p, esperado=True):
+        r = self.f.evaluar(p, AHORA)
+        self.assertEqual(r.relevante, esperado, f"{p['nombre']} → {r.motivo} {r.coincidencias}")
+        return r
+
+    def test_registros_reales_descartados(self):
+        for reg in (secop.normalizar_secop_ii(SECOP_II_REAL), secop.normalizar_secop_i(SECOP_I_REAL)):
+            self.assertRelevante(reg, False)
+
+    def test_producto_directo(self):
+        r = self.assertRelevante(proc("SUMINISTRO DE MATERIAL DIDÁCTICO PARA LOS CDI DEL MUNICIPIO"))
+        self.assertEqual(r.nivel, "alta")
+
+    def test_juguetes_dia_del_nino(self):
+        self.assertRelevante(proc("ADQUISICIÓN DE JUGUETES PARA LA CELEBRACIÓN DEL DÍA DEL NIÑO"))
+
+    def test_plurales(self):
+        self.assertRelevante(proc("compra de kits escolares y útiles para estudiantes"))
+        self.assertRelevante(proc("Adquisición de materiales didácticos"))
+
+    def test_contexto_mas_compra(self):
+        r = self.assertRelevante(proc("DOTACIÓN PARA HOGARES INFANTILES DEL ICBF"))
+        self.assertIn(r.nivel, ("alta", "media"))
+
+    def test_contexto_sin_compra(self):
+        self.assertRelevante(proc("PRESTACIÓN DE SERVICIOS PARA LA ATENCIÓN DE PRIMERA INFANCIA"), False)
+
+    def test_obra_civil(self):
+        self.assertRelevante(proc("MEJORAMIENTO DE INFRAESTRUCTURA Y DOTACIÓN DEL HOGAR INFANTIL"), False)
+        self.assertRelevante(proc("ADECUACIÓN DE LA INFRAESTRUCTURA EDUCATIVA SEDE RURAL"), False)
+
+    def test_dotacion_de_labor(self):
+        self.assertRelevante(proc("SUMINISTRO DE DOTACIÓN DE VESTIDO Y CALZADO DE LABOR PARA FUNCIONARIOS"), False)
+
+    def test_dotacion_sola_no_basta(self):
+        self.assertRelevante(proc("SUMINISTRO DE COMBUSTIBLE PARA EL PARQUE AUTOMOTOR"), False)
+        self.assertRelevante(proc("SUMINISTRO DE INSUMOS DE ASEO"), False)
+
+    def test_producto_con_exclusion_penaliza(self):
+        r = self.assertRelevante(proc("CONSTRUCCIÓN DE PARQUE INFANTIL CON MÓDULOS DE ESPUMA"))
+        self.assertIn("exclusion", r.coincidencias)
+        self.assertTrue(r.coincidencias["exclusion"])
+
+    def test_limites_de_palabra(self):
+        self.assertRelevante(proc("SERVICIO DE AUDITORIA A LA CDIAN"), False)
+
+    def test_unspsc(self):
+        self.assertRelevante(proc("ADQUISICIÓN DE ELEMENTOS SEGÚN ANEXO TÉCNICO", unspsc="60141000"))
+
+    def test_modalidades(self):
+        self.assertRelevante(proc("material didáctico", modalidad="Contratación directa"), False)
+        self.assertRelevante(proc("material didáctico", modalidad="Contratación régimen especial"), False)
+        self.assertRelevante(proc("material didáctico", modalidad="Contratación régimen especial (con ofertas)"))
+        self.assertRelevante(proc("material didáctico", modalidad="Selección abreviada subasta inversa"))
+        self.assertRelevante(proc("material didáctico", modalidad="Contratación Directa (Ley 1150 de 2007)"), False)
+
+    def test_cuantia_y_cierre(self):
+        self.assertRelevante(proc("material didáctico", precio=2_000_000), False)
+        self.assertRelevante(proc("material didáctico", precio=5_000_000_000), False)
+        self.assertRelevante(proc("material didáctico", precio=None))
+        self.assertRelevante(proc("material didáctico", cierre="2026-11-30T10:00:00"), False)
+        self.assertTrue(self.f.evaluar(proc("material didáctico", cierre="2026-12-02T10:00:00"), AHORA).urgente)
+
+    def test_region_suma(self):
+        a = self.f.evaluar(proc("material didáctico", depto="Boyacá"), AHORA).puntaje
+        b = self.f.evaluar(proc("material didáctico", depto="Nariño"), AHORA).puntaje
+        self.assertGreater(a, b)
+
+
+class TestProcesar(unittest.TestCase):
+    def test_filas(self):
+        reg = secop.normalizar_secop_ii(SECOP_II_REAL)
+        reg["_raw"] = SECOP_II_REAL
+        procesos, analisis = procesar([reg], Filtro(PERFIL), AHORA)
+        self.assertIsNone(procesos[0]["raw"])           # no relevante → no guarda el original
+        self.assertFalse(analisis[0]["relevante"])
+        self.assertEqual(set(procesos[0]), set(secop.normalizar_secop_ii(SECOP_II_REAL)) | {"raw", "actualizado"})
+
+
+if __name__ == "__main__":
+    unittest.main()
