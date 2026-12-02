@@ -1,0 +1,43 @@
+# Radar Tikariy: avances
+
+Estado al **2 de diciembre de 2026**. Para la puesta en marcha y el detalle técnico, ver `README.md`.
+
+## Qué funciona hoy
+
+### 1. Radar SECOP (fase 1), en producción
+- Lee los procesos de **SECOP II** y **SECOP I** desde datos.gov.co, los filtra con el perfil de Tikariy (`config/perfil.yaml`), les asigna un puntaje y los guarda en **Supabase**.
+- Corre en GitHub Actions (`.github/workflows/radar.yml`). Está programado para cada 3 horas y también se puede lanzar a mano.
+- **Primera carga (30 días):** 19.418 procesos leídos, 717 relevantes, 0 omitidos.
+- Se verificó que la hora de cierre que entrega SECOP ya viene en hora de Colombia.
+
+### 2. Base de datos en Supabase
+- Proyecto `TikariyAutomatico`, conectado con la CLI de Supabase.
+- Migración `supabase/migrations/20261201000000_radar_inicial.sql` aplicada. Tablas: `procesos`, `analisis`, `corridas`, `perfiles`; vistas: `v_bandeja` (candidatos abiertos ordenados por puntaje) y `seguimiento`.
+- No se repiten procesos (`unique (fuente, id_proceso)`).
+
+### 3. Boletín diario por correo
+- Todos los días a las **7:30 a. m.** (hora Colombia) llega un correo con los procesos relevantes (`radar/boletin.py`, `.github/workflows/boletin.yml`).
+- Se envía desde una cuenta de Gmail creada solo para el radar, con contraseña de aplicación. Secrets configurados en GitHub: `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `BOLETIN_PARA`.
+- **Prueba del 02/12/2026:** enviado y recibido (390 nuevos, 91 cierran pronto).
+
+### 4. Nuevo diseño del boletín (mini-dashboard)
+El primer boletín era largo y difícil de leer. Ahora tiene:
+- **Tres cifras grandes arriba:** procesos nuevos, procesos que cierran en 3 días o menos y presupuesto total en juego.
+- **Una fila por proceso:** relevancia (punto verde = alta, ámbar = media), nombre con enlace a SECOP, entidad, fecha de cierre (en rojo si cierra en 24 h o menos) y valor abreviado ($41 M).
+- **Top 10 por sección.** El resto se indica con "+ N más en el archivo adjunto".
+- **Archivo adjunto en CSV** con la lista completa (se abre en Excel con columnas separadas).
+- Pruebas automáticas: 26, todas pasan.
+
+> ⚠️ Este nuevo diseño está **terminado pero sin subir** a GitHub. Hasta que se haga commit y push, el correo diario sigue saliendo con el formato anterior.
+
+## Pendientes
+
+1. **Subir el nuevo diseño del boletín** (commit + push) y enviar un correo de prueba.
+2. **Horarios automáticos de GitHub:** hasta el 02/12 el radar no se había ejecutado solo ni una vez, solo de forma manual. Hay que confirmar que empiece a correr cada 3 horas y que el boletín salga solo a las 7:30 a. m.
+3. **Cambiar la contraseña de la base de datos** en Supabase (quedó escrita en un chat).
+4. **Validar la calidad del filtro:** comparar 2 semanas contra los correos de Leadcitaciones y confirmar los códigos UNSPSC de `config/perfil.yaml` con el RUP de Tikariy (falta que Tikariy lo comparta).
+5. **Fase 2:** análisis con IA de los procesos relevantes y luego un dashboard web (Next.js) sobre `v_bandeja` y `seguimiento`.
+6. **Menores:**
+   - Actualizar las actions de GitHub que usan Node 20 (deprecado).
+   - Corregir los comentarios de hora de `radar.yml`: las horas reales en Colombia son 1:17, 4:17, 7:17, etc.
+   - Opcional: mostrar montos grandes como "$88 mil M" en lugar de "$88.036 M".
