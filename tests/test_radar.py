@@ -179,5 +179,22 @@ class TestGuardar(unittest.TestCase):
         self.assertNotIn("clave", filas_a[0])
 
 
+class TestLeerPorId(unittest.TestCase):
+    def test_consulta_por_lotes_sin_filtro_de_estado(self):
+        llamadas = []
+        original = secop.consultar
+        secop.consultar = lambda dataset, where, orden, **kw: llamadas.append((dataset, where)) or iter([])
+        try:
+            list(secop.leer_por_id("secop2", [f"CO1.REQ.{i}" for i in range(150)]))
+            list(secop.leer_por_id("secop1", ["26-1-1", "O'Brien"]))
+        finally:
+            secop.consultar = original
+        self.assertEqual(len(llamadas), 3)                       # 100 + 50 + 2
+        self.assertEqual(llamadas[0][0], secop.DATASET_SECOP_II)
+        self.assertTrue(llamadas[0][1].startswith("id_del_proceso in ('CO1.REQ.0'"))
+        self.assertEqual(llamadas[2], (secop.DATASET_SECOP_I, "uid in ('26-1-1', 'O''Brien')"))
+        self.assertNotIn("estado", llamadas[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()

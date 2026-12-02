@@ -2,19 +2,17 @@ name: Boletín diario
 
 on:
   schedule:
-    # 12:30 UTC = 7:30 a. m. en Colombia, después de la corrida del radar de las 6:17
+    # 12:30 UTC = 7:30 a. m. en Colombia, después de la corrida del radar de las 7:17
     - cron: "30 12 * * *"
   workflow_dispatch:
-    inputs:
-      horas:
-        description: "Ventana de 'nuevos' en horas"
-        required: false
-        default: "24"
 
 jobs:
   boletin:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -25,14 +23,20 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # Vuelve a consultar por ID los candidatos abiertos (cancelaciones, adendas, cambios de cierre).
+      # Si falla, el boletín sale igual con los datos que haya.
+      - name: Revalidar candidatos abiertos
+        continue-on-error: true
+        env:
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+        run: python -m radar.main --revalidar
+
       - name: Enviar boletín
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           BOLETIN_PARA: ${{ secrets.BOLETIN_PARA }}
           BOLETIN_DE: ${{ secrets.BOLETIN_DE }}
-        run: python -m radar.boletin --horas "${{ github.event.inputs.horas || '24' }}"
+        run: python -m radar.boletin

@@ -3,7 +3,10 @@
 Uso:
   python -m radar.boletin                              # consulta Supabase y envía el correo
   python -m radar.boletin --vista-previa boletin.html  # solo genera el HTML, no envía
-  python -m radar.boletin --horas 72 --siempre         # ventana más larga; envía aunque no haya novedades
+  python -m radar.boletin --vigilar                    # solo revisa la salud del bot y avisa si lleva > 6 h sin correr
+
+"Nuevo" = relevante y todavía sin notificar (columna procesos.notificado). Al enviar, se marcan como notificados.
+El boletín sale todos los días aunque no haya procesos, para que se note que el bot sigue vivo.
 
 Variables de entorno para enviar (SMTP con STARTTLS, p. ej. Gmail con contraseña de aplicación):
   SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, BOLETIN_PARA (correos separados por coma),
@@ -29,17 +32,18 @@ from radar.main import RAIZ, ahora_colombia
 
 log = logging.getLogger("radar.boletin")
 CAMPOS = ("id,fuente,nivel,puntaje,entidad,departamento,ciudad,nombre,modalidad,precio_base,"
-          "fecha_cierre,url,motivo,primera_vez_visto")
+          "fecha_cierre,url,motivo,primera_vez_visto,notificado")
 COLOR = {"alta": "#1a7f37", "media": "#9a6700", "baja": "#57606a"}
+HORAS_ALERTA = 6          # sin una corrida exitosa en este tiempo → alerta
+REPETIR_ALERTA = 12       # mientras siga caído, recordar cada tantas horas
 
 
-def consultar(db, horas: int, dias_urgente: int, niveles: list[str], ahora: datetime) -> tuple[list[dict], list[dict]]:
+def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime) -> tuple[list[dict], list[dict]]:
     """Devuelve (nuevos, cierran_pronto). `ahora` es hora de Colombia sin zona, como fecha_cierre."""
     filtro_nivel = f"in.({','.join(niveles)})"
-    desde_utc = (datetime.now(timezone.utc) - timedelta(hours=horas)).isoformat(timespec="seconds")
     nuevos = db.leer("v_bandeja", {
         "select": CAMPOS, "nivel": filtro_nivel,
-        "primera_vez_visto": f"gte.{desde_utc}", "order": "puntaje.desc,fecha_cierre.asc"})
+        "notificado": "is.null", "order": "puntaje.desc,fecha_cierre.asc"})
     pronto = db.leer("v_bandeja", {
         "select": CAMPOS, "nivel": filtro_nivel,
         "and": f"(fecha_cierre.gte.{ahora.isoformat(timespec='seconds')},"
@@ -47,6 +51,33 @@ def consultar(db, horas: int, dias_urgente: int, niveles: list[str], ahora: date
         "order": "nivel.asc,fecha_cierre.asc,puntaje.desc"})   # alta antes que media
     en_pronto = {p["id"] for p in pronto}
     return [p for p in nuevos if p["id"] not in en_pronto], pronto
+
+
+def horas_desde(ultima: dict | None, ahora_utc: datetime) -> float | None:
+    """Horas desde que terminó la última corrida exitosa (None si nunca hubo una)."""
+    if not ultima:
+        return None
+    fin = datetime.fromisoformat(ultima.get("terminada") or ultima["iniciada"])
+    return (ahora_utc - fin).total_seconds() / 3600
+
+
+def _hace(horas: float | None) -> str:
+    if horas is None:
+        return "nunca"
+    if horas < 1:
+        return f"hace {max(1, round(horas * 60))} min"
+    if horas < 48:
+        return f"hace {round(horas)} h"
+    return f"hace {round(horas / 24)} días"
+
+
+def debe_alertar(horas: float | None, hora_utc: int) -> bool:
+    """Primera alerta al pasar 6 h sin corrida exitosa; luego un recordatorio cada 12 h.
+    La vigilancia corre cada hora, así que cada ventana de 1 h dispara un solo correo.
+    Si no se sabe (Supabase no responde o no hay corridas), avisa cada 6 h por la hora del reloj."""
+    if horas is None:
+        return hora_utc % HORAS_ALERTA == 0
+    return horas >= HORAS_ALERTA and (horas - HORAS_ALERTA) % REPETIR_ALERTA < 1
 
 
 def _pesos(v) -> str:
@@ -154,14 +185,20 @@ def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
     return salida.getvalue()
 
 
-def armar(nuevos: list[dict], pronto: list[dict], horas: int, dias_urgente: int, ahora: datetime,
-          maximo: int = 10) -> tuple[str, str, str, str]:
+def armar(nuevos: list[dict], pronto: list[dict], dias_urgente: int, ahora: datetime,
+          maximo: int = 10, horas_ultima_ok: float | None = None) -> tuple[str, str, str, str]:
     """Devuelve (asunto, html, texto plano, csv con todos los procesos)."""
-    asunto = f"Radar Tikariy · {len(nuevos)} nuevos · {len(pronto)} cierran pronto · {ahora:%d/%m/%Y}"
+    caido = horas_ultima_ok is None or horas_ultima_ok > HORAS_ALERTA
+    asunto = (("⚠️ " if caido else "") +
+              f"Radar Tikariy · {len(nuevos)} nuevos · {len(pronto)} cierran pronto · {ahora:%d/%m/%Y}")
+    salud = f"Última corrida OK: {_hace(horas_ultima_ok)}"
+    color_salud = "#cf222e;font-weight:bold" if caido else "#1a7f37"
+    if caido:
+        salud += " ⚠️ El radar no está corriendo: revisa GitHub Actions."
     fecha = _fecha_larga(ahora)
     total = _total(nuevos) + _total(pronto)
     en_juego = _valor_corto(total) if total else "—"
-    kpis = _kpis([(str(len(nuevos)), f"nuevos (últimas {horas} h)", "#0969da"),
+    kpis = _kpis([(str(len(nuevos)), "nuevos", "#0969da"),
                   (str(len(pronto)), f"cierran en ≤ {dias_urgente} días", "#cf222e"),
                   (en_juego, "en juego", "#1a7f37")])
     html = f"""<!doctype html><html><body style="margin:0;padding:16px;background:#ffffff;color:#24292f;
@@ -175,6 +212,7 @@ font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-w
 <span style="color:{COLOR['alta']}">●</span> relevancia alta &nbsp;
 <span style="color:{COLOR['media']}">●</span> media &nbsp;·&nbsp; Fecha en rojo: cierra en 24 h o menos.<br>
 La lista completa va en el archivo adjunto (se abre en Excel). SECOP I no publica fecha de cierre: verifícala en el enlace.</p>
+<p style="font-size:12px;color:{color_salud};margin-top:8px">{escape(salud)}</p>
 </div></body></html>"""
 
     def bloque(titulo: str, filas: list[dict]) -> list[str]:
@@ -190,7 +228,7 @@ La lista completa va en el archivo adjunto (se abre en Excel). SECOP I no public
 
     texto = "\n".join([f"Radar Tikariy · {fecha}",
                        f"{len(nuevos)} nuevos · {len(pronto)} cierran pronto · {en_juego} en juego", ""]
-                      + bloque("CIERRAN PRONTO", pronto) + [""] + bloque("NUEVOS", nuevos))
+                      + bloque("CIERRAN PRONTO", pronto) + [""] + bloque("NUEVOS", nuevos) + ["", salud])
     return asunto, html, texto, _csv(nuevos, pronto)
 
 
@@ -213,24 +251,54 @@ def enviar(asunto: str, html: str, texto: str, adjunto: str | None = None,
     log.info("Boletín enviado a %s destinatario(s)", len(para))
 
 
+def vigilar(db) -> int:
+    """Revisa que el bot siga vivo y avisa por correo si lleva más de 6 h sin una corrida exitosa."""
+    repo = os.getenv("GITHUB_REPOSITORY")
+    acciones = f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions" if repo else ""
+    ahora_utc = datetime.now(timezone.utc)
+    try:
+        horas = horas_desde(db.ultima_corrida_ok(), ahora_utc)
+    except Exception as e:  # Supabase caído o pausado: también hay que avisar
+        log.exception("No se pudo consultar Supabase")
+        detalle = f"No se pudo consultar Supabase ({str(e)[:300]}). Puede que el proyecto esté pausado."
+        horas = None
+    else:
+        detalle = (f"La última corrida exitosa del radar fue {_hace(horas)}." if horas is not None
+                   else "No hay ninguna corrida exitosa registrada.")
+    log.info("Vigilancia: %s", detalle)
+    if not debe_alertar(horas, ahora_utc.hour):
+        return 0
+    pasos = ("Revisa la pestaña Actions del repositorio (corridas fallidas o que no arrancaron) "
+             "y que el proyecto de Supabase no esté pausado.")
+    html = (f'<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px">'
+            f'<h2 style="color:#cf222e;margin:0 0 8px">⚠️ El Radar Tikariy no está corriendo</h2>'
+            f'<p>{escape(detalle)}</p><p>{escape(pasos)}</p>'
+            + (f'<p><a href="{escape(acciones)}">Abrir GitHub Actions</a></p>' if acciones else "") + "</div>")
+    enviar("⚠️ Radar Tikariy: sin corridas exitosas", html, f"{detalle}\n{pasos}\n{acciones}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Boletín diario del Radar Tikariy")
-    ap.add_argument("--horas", type=int, default=24, help="Ventana de 'nuevos' en horas")
     ap.add_argument("--niveles", default="alta,media", help="Niveles a incluir (alta,media,baja)")
     ap.add_argument("--max", type=int, default=10, help="Máximo de procesos por sección")
     ap.add_argument("--vista-previa", help="Escribir el HTML en esta ruta y no enviar")
-    ap.add_argument("--siempre", action="store_true", help="Enviar aunque no haya novedades")
+    ap.add_argument("--vigilar", action="store_true", help="Solo revisar la salud del bot y alertar si hace falta")
     ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     from radar.supabase_db import Supabase
+    db = Supabase()
+    if args.vigilar:
+        return vigilar(db)
     perfil = yaml.safe_load(Path(args.perfil).read_text(encoding="utf-8"))
     dias = perfil["cierre"]["dias_urgente"]
     ahora = ahora_colombia()
     niveles = [n.strip() for n in args.niveles.split(",") if n.strip()]
-    nuevos, pronto = consultar(Supabase(), args.horas, dias, niveles, ahora)
-    asunto, html, texto, tabla = armar(nuevos, pronto, args.horas, dias, ahora, args.max)
+    nuevos, pronto = consultar(db, dias, niveles, ahora)
+    horas = horas_desde(db.ultima_corrida_ok(), datetime.now(timezone.utc))
+    asunto, html, texto, tabla = armar(nuevos, pronto, dias, ahora, args.max, horas)
     nombre_csv = f"radar_tikariy_{ahora:%Y-%m-%d}.csv"
     log.info(asunto)
 
@@ -243,10 +311,10 @@ def main(argv: list[str] | None = None) -> int:
         ruta.with_name(nombre_csv).write_text(tabla, encoding="utf-8-sig", newline="")
         log.info("Vista previa en %s (y %s)", ruta, nombre_csv)
         return 0
-    if not (nuevos or pronto or args.siempre):
-        log.info("Sin novedades: no se envía correo")
-        return 0
     enviar(asunto, html, texto, tabla, nombre_csv)
+    sin_notificar = [p["id"] for p in nuevos + pronto if not p.get("notificado")]
+    db.marcar_notificados(sin_notificar)
+    log.info("Marcados como notificados: %s", len(sin_notificar))
     return 0
 
 

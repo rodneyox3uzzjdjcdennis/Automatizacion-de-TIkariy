@@ -70,9 +70,16 @@ class Supabase:
     def ultima_corrida_ok(self) -> dict | None:
         r = self._ok(self.s.get(f"{self.url}/corridas", params={
             "estado": "eq.ok", "order": "iniciada.desc", "limit": 1,
-            "select": "id,iniciada,desde"}, timeout=60))
+            "select": "id,iniciada,terminada,desde"}, timeout=60))
         filas = r.json()
         return filas[0] if filas else None
+
+    def marcar_notificados(self, ids: list[int]) -> None:
+        """Pone la marca de envío a los procesos que salieron en el boletín."""
+        marca = datetime.now(timezone.utc).isoformat()
+        for i in range(0, len(ids), 200):
+            lote = ",".join(str(x) for x in ids[i:i + 200])
+            self.actualizar("procesos", {"id": f"in.({lote})", "notificado": "is.null"}, {"notificado": marca})
 
     # ------------------------------------------------------------------
     def guardar_perfil(self, version: str, contenido: dict) -> None:

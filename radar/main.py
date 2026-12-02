@@ -107,6 +107,34 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
     return list(por_id.values()), stats
 
 
+NORMALIZAR = {"secop2": secop.normalizar_secop_ii, "secop1": secop.normalizar_secop_i}
+
+
+def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
+    """Vuelve a consultar por ID los candidatos que siguen en la bandeja. La lectura normal solo
+    mira 3 días atrás; así se detectan cancelaciones, adendas y cambios de fecha de cierre o de estado."""
+    abiertos = db.leer("v_bandeja", {"select": "fuente,id_proceso"})
+    stats = {"modo": "revalidar", "abiertos": len(abiertos)}
+    registros = []
+    for fuente, normalizar in NORMALIZAR.items():
+        ids = sorted({a["id_proceso"] for a in abiertos if a["fuente"] == fuente})
+        por_clave = {}
+        for f in secop.leer_por_id(fuente, ids):
+            reg = normalizar(f)
+            reg["_raw"] = f
+            por_clave[reg["clave"]] = reg
+        stats[f"{fuente}_consultados"] = len(ids)
+        stats[f"{fuente}_encontrados"] = len(por_clave)
+        registros.extend(por_clave.values())
+    procesos, analisis = procesar(registros, filtro, ahora)
+    for a in analisis:
+        a["perfil_version"] = version
+    stats["siguen_relevantes"] = sum(a["relevante"] for a in analisis)
+    stats["dejan_de_serlo"] = len(analisis) - stats["siguen_relevantes"]
+    stats["omitidos_db"] = guardar(db, procesos, analisis)
+    return stats
+
+
 def escribir_csv(procesos: list[dict], analisis: list[dict], carpeta: Path) -> Path:
     carpeta.mkdir(parents=True, exist_ok=True)
     ruta = carpeta / f"candidatos_{ahora_colombia():%Y%m%d_%H%M}.csv"
@@ -152,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fuentes", default="secop2,secop1", help="secop2,secop1")
     ap.add_argument("--sin-db", action="store_true", help="No escribir en Supabase; solo CSV")
     ap.add_argument("--max", type=int, help="Máximo de registros por fuente (para pruebas)")
+    ap.add_argument("--revalidar", action="store_true",
+                    help="Solo volver a consultar por ID los candidatos abiertos (paso diario)")
     ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
     ap.add_argument("--salida", default=str(RAIZ / "salida"))
     args = ap.parse_args(argv)
@@ -165,6 +195,17 @@ def main(argv: list[str] | None = None) -> int:
     if not args.sin_db:
         from radar.supabase_db import Supabase
         db = Supabase()
+
+    if args.revalidar:
+        if not db:
+            ap.error("--revalidar necesita Supabase (no se puede con --sin-db)")
+        # No se registra en `corridas`: esa tabla mide la salud de la lectura normal (alerta de 6 h).
+        stats = revalidar(db, filtro, version, ahora)
+        log.info("Revalidación: %s", json.dumps(stats, ensure_ascii=False))
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                fh.write(f"## Revalidación de candidatos abiertos\n```\n{json.dumps(stats, ensure_ascii=False, indent=1)}\n```\n")
+        return 0
 
     # Ventana de lectura
     if args.desde:

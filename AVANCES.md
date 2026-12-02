@@ -30,10 +30,21 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
 
 > ⚠️ Este nuevo diseño está **terminado pero sin subir** a GitHub. Hasta que se haga commit y push, el correo diario sigue saliendo con el formato anterior.
 
+### 5. Confiabilidad (02/12/2026)
+- **Vigilancia:** un workflow nuevo (`vigilancia.yml`) revisa cada hora la última corrida exitosa. Si pasan más de 6 horas sin una, manda una alerta por correo y repite el aviso cada 12 horas mientras siga caído. También avisa si Supabase no responde (por ejemplo, si pausó el proyecto).
+- **El boletín sale todos los días**, aunque no haya procesos, y al final dice "Última corrida OK: hace X h". Si pasan más de 6 horas, el asunto lleva ⚠️.
+- **"Nuevo" ahora significa "no notificado antes".** Hay una marca `procesos.notificado`: lo que ya salió en un boletín no se repite ni infla la cifra.
+- **Vencimiento en la bandeja (`v_bandeja`):** se ocultan los procesos cancelados, seleccionados o en borrador de SECOP II. Los de SECOP I se ocultan a los 10 días de publicados o cuando dejan de estar convocados.
+- **Revalidación diaria:** antes del boletín, el bot vuelve a consultar por ID los candidatos abiertos (unos 640) para detectar cancelaciones, adendas y cambios de cierre o de estado.
+- Migración: `supabase/migrations/20261202000000_vencimiento_y_notificacion.sql`. Pruebas: 31, todas pasan.
+- Los horarios automáticos de GitHub ya funcionan: la primera corrida programada fue el 02/12 a las 15:05 UTC.
+
+> ⚠️ **Orden para publicarlo:** primero aplicar la migración (`npx supabase db push`) y después subir el código. Si se sube el código sin la migración, el boletín falla.
+
 ## Pendientes
 
-1. **Subir el nuevo diseño del boletín** (commit + push) y enviar un correo de prueba.
-2. **Horarios automáticos de GitHub:** hasta el 02/12 el radar no se había ejecutado solo ni una vez, solo de forma manual. Hay que confirmar que empiece a correr cada 3 horas y que el boletín salga solo a las 7:30 a. m.
+1. **Aplicar la migración y subir todo** (diseño del boletín + confiabilidad) con commit + push. Después, enviar un boletín de prueba.
+2. **Confirmar** que el boletín de las 7:30 a. m. salga solo y que la vigilancia corra cada hora.
 3. **Cambiar la contraseña de la base de datos** en Supabase (quedó escrita en un chat).
 4. **Validar la calidad del filtro:** comparar 2 semanas contra los correos de Leadcitaciones y confirmar los códigos UNSPSC de `config/perfil.yaml` con el RUP de Tikariy (falta que Tikariy lo comparta).
 5. **Fase 2:** análisis con IA de los procesos relevantes y luego un dashboard web (Next.js) sobre `v_bandeja` y `seguimiento`.

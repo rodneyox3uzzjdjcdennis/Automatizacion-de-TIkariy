@@ -2,7 +2,7 @@ name: Radar SECOP
 
 on:
   schedule:
-    # Cada 3 horas, al minuto 17 (hora UTC). En Colombia: 2:17, 5:17, 8:17, 11:17, 14:17, 17:17, 20:17, 23:17
+    # Cada 3 horas, al minuto 17 (hora UTC). En Colombia: 1:17, 4:17, 7:17, 10:17, 13:17, 16:17, 19:17, 22:17
     - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:

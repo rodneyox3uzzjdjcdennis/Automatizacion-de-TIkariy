@@ -93,6 +93,15 @@ def leer_secop_i(desde: datetime, **kw) -> Iterator[dict]:
     return consultar(DATASET_SECOP_I, where, "ultima_actualizacion, uid", **kw)
 
 
+def leer_por_id(fuente: str, ids: list[str], lote: int = 100, **kw) -> Iterator[dict]:
+    """Vuelve a consultar procesos puntuales por su ID, sin filtro de estado ni de fecha,
+    para enterarse de cancelaciones, adendas o cambios de estado."""
+    dataset, campo, orden = ((DATASET_SECOP_II, "id_del_proceso", "fecha_de_ultima_publicaci, id_del_proceso")
+                             if fuente == "secop2" else (DATASET_SECOP_I, "uid", "ultima_actualizacion, uid"))
+    for i in range(0, len(ids), lote):
+        yield from consultar(dataset, f"{campo} in ({_soql_lista(ids[i:i + lote])})", orden, **kw)
+
+
 # ---------------------------------------------------------------------------
 # Normalización a la tabla `procesos`
 # ---------------------------------------------------------------------------
