@@ -3,7 +3,7 @@ import io
 import unittest
 from datetime import datetime, timezone
 
-from radar.boletin import _valor_corto, armar, consultar, debe_alertar, horas_desde
+from radar.boletin import ALTO_TARJETA, _docs, _encaja, _suavizar, _valor_corto, armar, consultar, consultar_adjudicados, debe_alertar, horas_desde
 
 AHORA = datetime(2026, 12, 1, 9, 0)
 
@@ -34,16 +34,15 @@ class TestBoletin(unittest.TestCase):
         self.assertIn("fecha_cierre.lte.2026-12-04T09:00:00", db.params[1]["and"])
 
     def test_html_escapa_y_limita(self):
-        asunto, html, texto, _ = armar([proc(i) for i in range(5)], [], 3, AHORA, maximo=2, horas_ultima_ok=2)
-        self.assertIn("5 nuevos", asunto)
+        asunto, html, texto, _, _ = armar([proc(i) for i in range(5)], [], 3, AHORA, maximo=2, horas_ultima_ok=2)
+        self.assertIn("5 presentables (0 cierran pronto)", asunto)
         self.assertNotIn("<b>\"", html)
         self.assertIn("Kits escolares &lt;b&gt;", html)
         self.assertIn("&amp;b=2", html)
-        self.assertIn("+ 3 más en el archivo adjunto", html)
+        self.assertIn("+ 3 más en el Excel de presentables", html)
+        self.assertIn("Mostramos los 2 de mayor prioridad.", html)
         self.assertIn("$12,5 M", texto)
         self.assertIn("+ 3 más", texto)
-        self.assertIn("$62,5 M", html)          # total en juego: 5 × 12,5 M
-
     def test_valor_corto(self):
         self.assertEqual(_valor_corto(None), "—")
         self.assertEqual(_valor_corto(850000), "$850 mil")
@@ -52,14 +51,17 @@ class TestBoletin(unittest.TestCase):
         self.assertEqual(_valor_corto(4200000000), "$4.200 M")
 
     def test_cierre_urgente_en_rojo(self):
-        _, html, _, _ = armar([], [proc(1, cierre="2026-12-01T18:00:00"),
-                                   proc(2, cierre="2026-12-03T18:00:00")], 3, AHORA, horas_ultima_ok=2)
-        self.assertEqual(html.count("#cf222e;font-weight:bold"), 1)
-
+        _, html, texto, _, _ = armar([], [proc(1, cierre="2026-12-01T18:00:00"), proc(2, cierre="2026-12-02T10:00:00"),
+                                          proc(3, cierre="2026-12-03T18:00:00")], 3, AHORA, horas_ultima_ok=2)
+        self.assertIn("Cierra hoy 6:00 p. m.", html)
+        self.assertIn("Cierra mañana 10:00 a. m.", html)
+        self.assertIn("Cierra jue 03/12", html)
+        self.assertEqual(html.count("#fee2e2"), 1)                     # solo el de hoy va en rojo
+        self.assertIn("Cierra hoy 6:00 p. m.", texto)
     def test_csv_lleva_todo(self):
         p = proc(9)
         p["precio_base"] = None
-        _, html, _, tabla = armar([proc(i) for i in range(5)] + [p], [proc(7)], 3, AHORA, maximo=2)
+        _, html, _, tabla, _ = armar([proc(i) for i in range(5)] + [p], [proc(7)], 3, AHORA, maximo=2)
         filas = list(csv.reader(io.StringIO(tabla), delimiter=";"))
         self.assertEqual(filas[0][0], "Sección")
         self.assertEqual(len(filas), 1 + 7)
@@ -68,15 +70,39 @@ class TestBoletin(unittest.TestCase):
         self.assertEqual(filas[-1][7], "")
 
     def test_sale_aunque_no_haya_procesos_y_muestra_salud(self):
-        asunto, html, texto, _ = armar([], [], 3, AHORA, horas_ultima_ok=2.2)
-        self.assertTrue(asunto.startswith("Radar Tikariy · 0 nuevos"))
+        asunto, html, texto, _, _ = armar([], [], 3, AHORA, horas_ultima_ok=2.2)
+        self.assertTrue(asunto.startswith("Radar Tikariy · 0 presentables (0 cierran pronto) · 0 adjudicados"))
+        self.assertIn("No hay procesos nuevos ni por cerrar.", html)
         self.assertIn("Última corrida OK: hace 2 h", html)
         self.assertIn("Última corrida OK: hace 2 h", texto)
-
     def test_bot_caido_se_marca(self):
-        asunto, html, _, _ = armar([], [], 3, AHORA, horas_ultima_ok=9)
-        self.assertTrue(asunto.startswith("⚠️"))
+        asunto, html, _, _, _ = armar([], [], 3, AHORA, horas_ultima_ok=9)
+        self.assertTrue(asunto.startswith("ALERTA · "))
         self.assertIn("El radar no está corriendo", html)
+
+    def test_prioridad_dos_columnas_y_sin_emojis(self):
+        import re
+        media_urgente = proc(1, nivel="media", cierre="2026-12-01T18:00:00", nombre="Media urgente")
+        alta_tarde = proc(2, nivel="alta", cierre="2026-12-03T18:00:00", nombre="Alta tarde")
+        alta_pronto = proc(3, nivel="alta", cierre="2026-12-02T10:00:00", nombre="Alta pronto")
+        adj = [{"id": i, "proveedor": f"Empresa {v}", "valor": v, "nivel": n, "objeto": "x", "entidad": "y"}
+               for i, (v, n) in enumerate([(5, "media"), (10, "alta"), (900, "alta")])]
+        asunto, html, texto, _, _ = armar([alta_tarde], [media_urgente, alta_pronto], 3, AHORA, adjudicados=adj)
+        orden = [html.index(t) for t in ("Alta pronto", "Alta tarde", "Media urgente")]
+        self.assertEqual(orden, sorted(orden))                          # alta primero; dentro, el que cierra antes
+        orden = [html.index(f"Empresa {v}<") for v in (900, 10, 5)]
+        self.assertEqual(orden, sorted(orden))                          # alta primero; dentro, el de mayor valor
+        self.assertIn("Prioridad alta", html)
+        self.assertIn("Prioridad media", html)
+        # Lado a lado y emparejados por fila: presentable 1 | adjudicado 1, presentable 2 | adjudicado 2…
+        self.assertLess(html.index("Alta pronto"), html.index("Empresa 900<"))
+        self.assertLess(html.index("Empresa 900<"), html.index("Alta tarde"))
+        self.assertEqual(html.count(f'height="{ALTO_TARJETA}"'), 6)    # 3 presentables + 3 adjudicados, misma altura
+        self.assertLess(html.index(">Presentables <"), html.index(">Adjudicados <"))
+        self.assertIn(">Presentables <", html)
+        self.assertIn(">Adjudicados <", html)
+        emojis = re.compile("[🌀-🫿☀-➿⏰-⏿]")
+        self.assertIsNone(emojis.search(html + texto + asunto))
 
     def test_horas_desde(self):
         ahora = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
@@ -92,9 +118,77 @@ class TestBoletin(unittest.TestCase):
         self.assertTrue(debe_alertar(None, 12))     # Supabase no responde: cada 6 h por reloj
         self.assertFalse(debe_alertar(None, 13))
 
+    def test_documentos_de_cada_presentable(self):
+        p = dict(proc(1), documentos=14, documentos_por_tipo={"pliego_invitacion": 1, "otro": 13})
+        self.assertEqual(_docs(p), "14 documentos")
+        self.assertEqual(_docs(dict(proc(3), documentos=1)), "1 documento")
+        self.assertEqual(_docs(proc(2)), "")                          # sin documentos: no se muestra nada
+        _, html, texto, tabla, _ = armar([p], [], 3, AHORA)
+        self.assertIn("14 documentos", html)
+        self.assertIn("14 documentos", texto)
+        self.assertEqual(list(csv.reader(io.StringIO(tabla), delimiter=";"))[1][9], "14")
+
+    def test_resumen_de_cada_tarjeta(self):
+        self.assertEqual(_encaja("producto: kit escolar, material didactico; UNSPSC 6010; ojo: obra"),
+                         "Encaja por: kit escolar, material didactico, código UNSPSC 6010.")
+        self.assertEqual(_encaja("contexto: primera infancia + dotacion"), "Encaja por: primera infancia y dotacion.")
+        self.assertEqual(_encaja(None), "")
+        p = dict(proc(1), modalidad="Mínima cuantía", fecha_publicacion="2026-11-28T08:00:00",
+                 motivo="producto: kit escolar", descripcion="Kits escolares <b>")
+        adj = [{"id": 1, "proveedor": "GRUPO ROBAYO SAS", "tipo_empresa": "Persona Jurídica", "es_pyme": True,
+                "entidad": "INDER", "ciudad": "Medellín", "departamento": "Antioquia", "modalidad": "Mínima cuantía",
+                "fecha_firma": "2026-11-28T10:00:00", "fecha_fin": "2026-12-21T00:00:00", "valor": 5e6,
+                "objeto": "SUMINISTRO DE BALONES", "motivo": "producto: implementos deportivos", "nivel": "alta"}]
+        _, html, _, _, _ = armar([p], [], 3, AHORA, adjudicados=adj)
+        self.assertIn("Lo contrata Municipio X (Boyacá) por mínima cuantía.", html)
+        self.assertIn("Recibe ofertas hasta el mié 02/12, 10:00 a. m. · publicado el 28/11.", html)
+        self.assertNotIn("Objeto: Kits escolares", html)                 # la descripción repite el título: no se pone
+        self.assertIn("Encaja por: kit escolar.", html)
+        self.assertIn("Persona jurídica, pyme.", html)
+        self.assertIn("Firmó el 28/11 con INDER (Medellín, Antioquia) por mínima cuantía, vigente hasta el 21/12.", html)
+        self.assertIn("Objeto: Suministro de balones", html)
+
+    def test_suavizar_mayusculas(self):
+        self.assertEqual(_suavizar("ADQUISICIÓN DE MATERIAL DIDÁCTICO PARA LOS CDI DEL ICBF"),
+                         "Adquisición de material didáctico para los CDI del ICBF")
+        self.assertEqual(_suavizar("ALCALDÍA MUNICIPAL DE TUNJA", titulo=True), "Alcaldía Municipal de Tunja")
+        self.assertEqual(_suavizar("GRUPO ROBAYO S.A.S.", titulo=True), "Grupo Robayo S.A.S.")
+        self.assertEqual(_suavizar("Dotación para el Hogar Infantil"), "Dotación para el Hogar Infantil")  # ya venía bien
+        self.assertEqual(_suavizar(None), "")
+    def test_seccion_de_adjudicados(self):
+        adj = [{"id": i, "proveedor": "GRUPO <ROBAYO> SAS", "objeto": "SUMINISTRO DE IMPLEMENTOS DEPORTIVOS",
+                "entidad": "INDER MEDELLIN", "departamento": "Antioquia", "valor": 622_715_264,
+                "fecha_firma": "2026-11-28T10:00:00", "url": "https://x.co", "nivel": "alta",
+                "correo": "ventas@robayo.co", "telefono": "3001234567", "documento_proveedor": "901361940"}
+               for i in range(3)]
+        adj[2].update(correo=None, telefono=None)
+        asunto, html, texto, _, tabla_a = armar([], [], 3, AHORA, maximo=2, horas_ultima_ok=1, adjudicados=adj,
+                                                tope=70_000_000)
+        self.assertIn("3 adjudicados", asunto)
+        self.assertIn("de hasta $70 M", html)
+        self.assertIn("Grupo &lt;Robayo&gt; SAS", html)
+        self.assertIn('href="mailto:ventas@robayo.co"', html)
+        self.assertIn(">ventas@robayo.co</a>", html)                # el correo se ve escrito
+        self.assertIn("Tel. 3001234567", html)
+        self.assertIn("font-size:20px;font-weight:800;color:#111827;white-space:nowrap\">$623 M", html)  # monto resaltado
+        self.assertIn("Suministro de implementos deportivos", html)
+        self.assertIn("$623 M", html)
+        self.assertIn("+ 1 más en el Excel de adjudicados", html)
+        self.assertIn("ventas@robayo.co · 3001234567", texto)
+        filas = list(csv.reader(io.StringIO(tabla_a), delimiter=";"))
+        self.assertEqual(len(filas), 1 + 3)                            # el Excel lleva todos, no solo los 2 del correo
+        self.assertEqual(filas[1][4], "ventas@robayo.co")
+        self.assertEqual(filas[3][4], "")
+    def test_consulta_adjudicados_no_notificados(self):
+        db = DBFalsa([], [])
+        db.respuestas = [[{"id": 1}]]
+        self.assertEqual(consultar_adjudicados(db, ["alta", "media"]), [{"id": 1}])
+        self.assertEqual(db.params[0]["notificado"], "is.null")
+        self.assertEqual(db.params[0]["nivel"], "in.(alta,media)")
+
     def test_sin_fecha_de_cierre(self):
-        _, html, _, _ = armar([proc(1, cierre=None)], [], 3, AHORA)
-        self.assertIn("Sin fecha", html)
+        _, html, _, _, _ = armar([proc(1, cierre=None)], [], 3, AHORA)
+        self.assertIn("Cierre: ver en SECOP", html)
 
 
 if __name__ == "__main__":

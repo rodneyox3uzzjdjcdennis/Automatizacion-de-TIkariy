@@ -54,6 +54,13 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
 - Limpieza diaria `limpiar_datos_viejos()`: procesos no relevantes o cerrados hace más de 30 días, y corridas de más de 90 días.
 - La base se reinició y se recargó: procesos de 30 días (marcados como ya notificados) y adjudicados de 180 días.
 
+### 8. Boletín con presentables y adjudicados (03/12/2026)
+- Un solo correo a las 7:30, sin emojis: **Presentables** a la izquierda y **Adjudicados** a la derecha, 10 tarjetas por lado, emparejadas por fila y con la misma altura.
+- Cada tarjeta: monto grande, prioridad (alta o media) y un resumen corto. En presentables: quién contrata, la modalidad, el cierre, los documentos y por qué encaja. En adjudicados: tipo de empresa, cuándo firmó, con quién, la vigencia, el objeto, y el correo y teléfono del ganador.
+- Orden: prioridad alta primero; luego los presentables que cierran antes y los adjudicados de mayor valor.
+- Dos Excel adjuntos: `presentables_<fecha>.csv` y `adjudicados_<fecha>.csv`.
+- Migración `20261204000000_contratos_notificado.sql`: los contratos también tienen marca de "ya notificado". Los 3.504 de la carga inicial quedaron marcados.
+
 ## Pendientes
 
 1. **Aplicar la migración y subir todo** (diseño del boletín + confiabilidad) con commit + push. Después, enviar un boletín de prueba.

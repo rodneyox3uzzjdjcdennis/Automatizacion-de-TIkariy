@@ -82,12 +82,12 @@ class Supabase:
         filas = r.json()
         return filas[0] if filas else None
 
-    def marcar_notificados(self, ids: list[int]) -> None:
-        """Pone la marca de envío a los procesos que salieron en el boletín."""
+    def marcar_notificados(self, ids: list[int], tabla: str = "procesos") -> None:
+        """Pone la marca de envío a los procesos (o contratos) que salieron en el boletín."""
         marca = datetime.now(timezone.utc).isoformat()
         for i in range(0, len(ids), 200):
             lote = ",".join(str(x) for x in ids[i:i + 200])
-            self.actualizar("procesos", {"id": f"in.({lote})", "notificado": "is.null"}, {"notificado": marca})
+            self.actualizar(tabla, {"id": f"in.({lote})", "notificado": "is.null"}, {"notificado": marca})
 
     # ------------------------------------------------------------------
     def guardar_perfil(self, version: str, contenido: dict) -> None:

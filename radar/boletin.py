@@ -28,29 +28,40 @@ from pathlib import Path
 
 import yaml
 
+from radar.filtro import normalizar_texto
 from radar.main import RAIZ, ahora_colombia
 
 log = logging.getLogger("radar.boletin")
-CAMPOS = ("id,fuente,nivel,puntaje,entidad,departamento,ciudad,nombre,modalidad,precio_base,"
-          "fecha_cierre,url,motivo,primera_vez_visto,notificado")
+CAMPOS = ("id,fuente,id_proceso,nivel,puntaje,entidad,departamento,ciudad,nombre,descripcion,modalidad,precio_base,"
+          "fecha_publicacion,fecha_cierre,url,motivo,primera_vez_visto,notificado,documentos,documentos_por_tipo")
+CAMPOS_ADJ = ("id,proveedor,documento_proveedor,tipo_empresa,es_pyme,correo,telefono,entidad,departamento,ciudad,"
+              "objeto,modalidad,valor,fecha_firma,fecha_fin,url,nivel,puntaje,motivo,notificado")
+ALTO_TARJETA = 250        # px: cada presentable y el adjudicado de al lado comparten esta altura
 COLOR = {"alta": "#1a7f37", "media": "#9a6700", "baja": "#57606a"}
 HORAS_ALERTA = 6          # sin una corrida exitosa en este tiempo → alerta
 REPETIR_ALERTA = 12       # mientras siga caído, recordar cada tantas horas
 
 
 def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime) -> tuple[list[dict], list[dict]]:
-    """Devuelve (nuevos, cierran_pronto). `ahora` es hora de Colombia sin zona, como fecha_cierre."""
+    """Presentables: devuelve (nuevos, cierran_pronto). `ahora` es hora de Colombia sin zona, como fecha_cierre."""
     filtro_nivel = f"in.({','.join(niveles)})"
-    nuevos = db.leer("v_bandeja", {
+    nuevos = db.leer("v_presentables", {
         "select": CAMPOS, "nivel": filtro_nivel,
         "notificado": "is.null", "order": "puntaje.desc,fecha_cierre.asc"})
-    pronto = db.leer("v_bandeja", {
+    pronto = db.leer("v_presentables", {
         "select": CAMPOS, "nivel": filtro_nivel,
         "and": f"(fecha_cierre.gte.{ahora.isoformat(timespec='seconds')},"
                f"fecha_cierre.lte.{(ahora + timedelta(days=dias_urgente)).isoformat(timespec='seconds')})",
-        "order": "nivel.asc,fecha_cierre.asc,puntaje.desc"})   # alta antes que media
+        "order": "fecha_cierre.asc,puntaje.desc"})   # el más urgente primero
     en_pronto = {p["id"] for p in pronto}
     return [p for p in nuevos if p["id"] not in en_pronto], pronto
+
+
+def consultar_adjudicados(db, niveles: list[str]) -> list[dict]:
+    """Contratos del perfil que todavía no salieron en un boletín, los de mejor puntaje y mayor valor primero."""
+    return db.leer("v_adjudicados", {
+        "select": CAMPOS_ADJ, "nivel": f"in.({','.join(niveles)})", "notificado": "is.null",
+        "order": "puntaje.desc,valor.desc.nullslast"})
 
 
 def horas_desde(ultima: dict | None, ahora_utc: datetime) -> float | None:
@@ -116,7 +127,6 @@ def _total(filas: list[dict]) -> float:
 
 
 DIAS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
-TD = "padding:8px 6px;border-bottom:1px solid #eaeef2;vertical-align:top"
 
 
 def _fecha_larga(ahora: datetime) -> str:
@@ -124,116 +134,331 @@ def _fecha_larga(ahora: datetime) -> str:
     return f"{DIAS[ahora.weekday()]} {ahora:%d/%m/%Y} · {hora12}:{ahora:%M} {'a. m.' if ahora.hour < 12 else 'p. m.'}"
 
 
-def _fila(p: dict, ahora: datetime) -> str:
-    nivel = p.get("nivel") or "baja"
-    nombre = escape(_recortar(p.get("nombre"), 70))
-    enlace = (f'<a href="{escape(p["url"])}" style="color:#0969da;text-decoration:none">{nombre}</a>'
-              if p.get("url") else nombre)
+# ---------------------------------------------------------------------------
+# Texto: SECOP publica casi todo en MAYÚSCULAS, que se lee como un ladrillo.
+# ---------------------------------------------------------------------------
+SIGLAS = {"icbf", "cdi", "pae", "secop", "sas", "s.a.s", "s.a.s.", "s.a", "s.a.", "ltda", "ltda.", "ese", "e.s.e",
+          "e.s.e.", "ie", "i.e", "i.e.", "nit", "uds", "sena", "ips", "eps", "jac", "tic", "tics", "srpa", "samc",
+          "pgn", "sgp", "cce", "rup", "bic", "ong", "inder", "idrd", "imder", "sed", "dane", "fonade", "findeter",
+          "isvimed", "idu", "ugpp", "esap", "etb", "epm"}
+MENORES = {"de", "del", "la", "las", "los", "el", "y", "e", "en", "para", "a", "al", "con", "por", "o", "u"}
+
+
+def _mayus_inicial(palabra: str) -> str:
+    for i, c in enumerate(palabra):
+        if c.isalpha():
+            return palabra[:i] + c.upper() + palabra[i + 1:]
+    return palabra
+
+
+def _suavizar(t: str | None, titulo: bool = False) -> str:
+    """'ADQUISICIÓN DE MATERIAL PARA EL ICBF' → 'Adquisición de material para el ICBF'.
+    Con `titulo` (nombres de entidades y empresas): 'Alcaldía Municipal de Tunja'. Si ya viene en minúsculas, no lo toca."""
+    t = " ".join((t or "").split())
+    letras = [c for c in t if c.isalpha()]
+    if not letras or sum(c.isupper() for c in letras) / len(letras) < 0.7:
+        return t
+    salida = []
+    for i, palabra in enumerate(t.lower().split(" ")):
+        nucleo = palabra.strip("()[],;:\"'")
+        if nucleo in SIGLAS:
+            palabra = palabra.replace(nucleo, nucleo.upper())
+        elif i == 0 or (titulo and nucleo not in MENORES):
+            palabra = _mayus_inicial(palabra)
+        salida.append(palabra)
+    return " ".join(salida)
+
+
+# ---------------------------------------------------------------------------
+# Piezas del correo (tablas y estilos en línea: es lo que respetan Gmail y Outlook)
+# ---------------------------------------------------------------------------
+GRIS = "#6b7280"
+
+
+def _chip(texto: str, fondo: str = "#f3f4f6", color: str = "#374151", enlace: str | None = None) -> str:
+    estilo = (f"display:inline-block;background:{fondo};color:{color};font-size:11px;line-height:1;"
+              f"padding:5px 8px;border-radius:10px;margin:0 5px 5px 0;text-decoration:none;white-space:nowrap")
+    if enlace:
+        return f'<a href="{escape(enlace)}" style="{estilo}">{texto}</a>'
+    return f'<span style="{estilo}">{texto}</span>'
+
+
+PRIORIDAD = {"alta": ("Prioridad alta", "#dcfce7", "#166534"),
+             "media": ("Prioridad media", "#fef3c7", "#92400e"),
+             "baja": ("Prioridad baja", "#f3f4f6", "#4b5563")}
+ORDEN_PRIORIDAD = {"alta": 0, "media": 1, "baja": 2}
+
+
+def _chip_prioridad(nivel: str | None) -> str:
+    texto, fondo, color = PRIORIDAD.get(nivel or "baja", PRIORIDAD["baja"])
+    return _chip(f"<b>{texto}</b>", fondo, color)
+
+
+def _tarjeta(color: str, monto: str, prioridad: str, titulo: str, resumen: list[str], pie: str) -> str:
+    """Monto grande y prioridad arriba, título, resumen en frases cortas y un pie (etiquetas o contacto)."""
+    frases = "".join(f'<div style="font-size:12px;color:#374151;margin-top:3px;line-height:1.45">{f}</div>'
+                     for f in resumen if f)
+    return (f'<table width="100%" height="100%" cellpadding="0" cellspacing="0" style="height:100%;'
+            f'border-collapse:separate;border:1px solid #e5e7eb;border-left:4px solid {color};border-radius:8px">'
+            f'<tr><td valign="top" style="padding:11px 12px">'
+            f'<table width="100%" cellpadding="0" cellspacing="0"><tr>'
+            f'<td style="font-size:20px;font-weight:800;color:#111827;white-space:nowrap">{monto}</td>'
+            f'<td align="right" valign="middle">{prioridad}</td></tr></table>'
+            f'<div style="font-size:14px;line-height:1.35;font-weight:600;margin:6px 0 4px">{titulo}</div>'
+            f'{frases}<div style="margin-top:8px;font-size:12px;word-break:break-word">{pie}</div>'
+            f'</td></tr></table>')
+
+
+def _enlace(url: str | None, texto: str) -> str:
+    return (f'<a href="{escape(url)}" style="color:#111827;text-decoration:none">{texto}</a>' if url else texto)
+
+
+def _cuando_cierra(cierre: str | None, ahora: datetime) -> tuple[str, str, str]:
+    """(texto, fondo, color) del chip de cierre."""
+    if not cierre:
+        return "Cierre: ver en SECOP", "#f3f4f6", GRIS
+    dt = datetime.fromisoformat(cierre)
+    hora = f"{dt.hour % 12 or 12}:{dt:%M} {'a. m.' if dt.hour < 12 else 'p. m.'}"
+    dias = (dt.date() - ahora.date()).days
+    if dias <= 0:
+        return f"Cierra hoy {hora}", "#fee2e2", "#b91c1c"
+    if dias == 1:
+        return f"Cierra mañana {hora}", "#ffedd5", "#c2410c"
+    return f"Cierra {DIAS[dt.weekday()]} {dt:%d/%m}", "#f3f4f6", "#374151"
+
+
+def _docs(p: dict) -> str:
+    """'14 documentos' (vacío si no hay documentos publicados en datos abiertos)."""
+    total = int(p.get("documentos") or 0)
+    return f"{total} documento{'s' if total != 1 else ''}" if total else ""
+
+
+def _encaja(motivo: str | None) -> str:
+    """'producto: kit escolar, material didactico; UNSPSC 6010; ojo: obra' → 'Encaja por: kit escolar, material didactico'."""
+    partes = []
+    for parte in (motivo or "").split(";"):
+        parte = parte.strip()
+        if parte.startswith("producto:"):
+            partes.append(parte.split(":", 1)[1].strip())
+        elif parte.startswith("contexto:"):
+            partes.append(parte.split(":", 1)[1].strip().replace(" + ", " y "))
+        elif parte.startswith("UNSPSC"):
+            partes.append("código " + parte)
+    return f"Encaja por: {_recortar(', '.join(partes), 70)}." if partes else ""
+
+
+def _dia(v: str | None) -> str:
+    return datetime.fromisoformat(v).strftime("%d/%m") if v else ""
+
+
+def _lugar(entidad: str | None, *sitio: str | None) -> str:
+    donde = ", ".join(dict.fromkeys(filter(None, (_suavizar(x, True) for x in sitio))))
+    return _recortar(_suavizar(entidad, True), 45) + (f" ({donde})" if donde else "")
+
+
+def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
+    resumen = [f"Lo contrata {escape(_lugar(p.get('entidad'), p.get('departamento')))}"
+               + (f" por {escape(p['modalidad'].lower())}." if p.get("modalidad") else ".")]
+    nombre, descripcion = _suavizar(p.get("nombre")), _suavizar(p.get("descripcion"))
+    if descripcion and normalizar_texto(descripcion)[:60] != normalizar_texto(nombre)[:60]:
+        resumen.append("Objeto: " + escape(_recortar(descripcion, 120)))
     if p.get("fecha_cierre"):
-        cierre_dt = datetime.fromisoformat(p["fecha_cierre"])
-        cierre = cierre_dt.strftime("%d/%m")
-        color_cierre = "#cf222e;font-weight:bold" if cierre_dt - ahora <= timedelta(days=1) else "#24292f"
+        dt = datetime.fromisoformat(p["fecha_cierre"])
+        resumen.append(f"Recibe ofertas hasta el {DIAS[dt.weekday()]} {dt:%d/%m}, "
+                       f"{dt.hour % 12 or 12}:{dt:%M} {'a. m.' if dt.hour < 12 else 'p. m.'}"
+                       + (f" · publicado el {_dia(p.get('fecha_publicacion'))}." if p.get("fecha_publicacion") else "."))
     else:
-        cierre, color_cierre = "Sin fecha", "#57606a"
-    return f"""<tr>
-<td style="{TD};width:14px"><span style="color:{COLOR.get(nivel, '#57606a')};font-size:16px" title="{escape(nivel)}">●</span></td>
-<td style="{TD};font-size:14px">{enlace}<div style="font-size:12px;color:#57606a">{escape(_recortar(p.get('entidad'), 40))}</div></td>
-<td style="{TD};font-size:13px;white-space:nowrap;color:{color_cierre}">{cierre}</td>
-<td style="{TD};font-size:13px;white-space:nowrap;text-align:right">{_valor_corto(p.get('precio_base'))}</td>
-</tr>"""
+        resumen.append("SECOP I no publica la fecha de cierre: revísala en el enlace.")
+    resumen.append(escape(_encaja(p.get("motivo"))))
+    texto, fondo, color = _cuando_cierra(p.get("fecha_cierre"), ahora)
+    pie = _chip(texto, fondo, color) + (_chip(_docs(p), enlace=p.get("url")) if _docs(p) else "")
+    return _tarjeta(COLOR.get(p.get("nivel") or "baja", GRIS), _valor_corto(p.get("precio_base")),
+                    _chip_prioridad(p.get("nivel")),
+                    _enlace(p.get("url"), escape(_recortar(nombre, 85))), resumen, pie)
 
 
-def _seccion(titulo: str, filas: list[dict], vacio: str, maximo: int, ahora: datetime) -> str:
-    if not filas:
-        cuerpo = f'<tr><td style="padding:8px 6px;color:#57606a;font-size:13px">{vacio}</td></tr>'
-    else:
-        cabecera = "".join(
-            f'<th style="padding:4px 6px;font-size:11px;color:#57606a;font-weight:normal;'
-            f'text-align:{alinear};border-bottom:1px solid #d0d7de">{t}</th>'
-            for t, alinear in (("", "left"), ("Proceso", "left"), ("Cierre", "left"), ("Valor", "right")))
-        cuerpo = f"<tr>{cabecera}</tr>" + "".join(_fila(p, ahora) for p in filas[:maximo])
-    resto = len(filas) - maximo
-    mas = (f'<div style="font-size:12px;color:#57606a;padding:6px">+ {resto} más en el archivo adjunto</div>'
-           if resto > 0 else "")
-    return (f'<h2 style="font-size:15px;margin:28px 0 6px">{titulo} '
-            f'<span style="color:#57606a;font-weight:normal">({len(filas)})</span></h2>'
-            f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{cuerpo}</table>{mas}')
+def _contacto(c: dict) -> str:
+    """Correo (clic para escribir) y teléfono, en texto: un correo largo no cabe en una etiqueta."""
+    partes = []
+    if c.get("correo"):
+        partes.append(f'<a href="mailto:{escape(c["correo"])}" style="color:#5b21b6;text-decoration:none;'
+                      f'font-weight:600">{escape(c["correo"])}</a>')
+    if c.get("telefono"):
+        partes.append(f'<span style="color:#5b21b6;font-weight:600">Tel. {escape(c["telefono"])}</span>')
+    if not partes:
+        return f'<span style="color:{GRIS}">Sin datos de contacto en SECOP</span>'
+    return " · ".join(partes)
+
+
+def _tarjeta_adjudicado(c: dict, ahora: datetime) -> str:
+    tipo = _suavizar(c.get("tipo_empresa"))
+    perfil = ", ".join(filter(None, [tipo.lower() if tipo else "", "pyme" if c.get("es_pyme") else ""]))
+    firma = f"Firmó el {_dia(c.get('fecha_firma'))} con " if c.get("fecha_firma") else "Contrato con "
+    vigencia = f", vigente hasta el {_dia(c.get('fecha_fin'))}" if c.get("fecha_fin") else ""
+    modalidad = f" por {c['modalidad'].lower()}" if c.get("modalidad") else ""
+    resumen = [escape(perfil.capitalize()) + "." if perfil else "",
+               escape(f"{firma}{_lugar(c.get('entidad'), c.get('ciudad'), c.get('departamento'))}{modalidad}{vigencia}."),
+               "Objeto: " + escape(_recortar(_suavizar(c.get("objeto")), 120)),
+               escape(_encaja(c.get("motivo")))]
+    return _tarjeta(COLOR.get(c.get("nivel") or "baja", GRIS), _valor_corto(c.get("valor")),
+                    _chip_prioridad(c.get("nivel")),
+                    _enlace(c.get("url"), escape(_recortar(_suavizar(c.get("proveedor"), titulo=True), 55))),
+                    resumen, _contacto(c))
+
+
+def _tablero(presentables: list[dict], adjudicados: list[dict], maximo: int, ahora: datetime, tope_txt: str) -> str:
+    """Presentables a la izquierda y adjudicados a la derecha, emparejados por fila: así la tarjeta de un lado
+    y la del otro tienen siempre la misma altura (en Gmail y Outlook solo una fila de tabla lo garantiza)."""
+    def cabeza(titulo: str, descripcion: str, n: int) -> str:
+        extra = f"<br>Mostramos los {maximo} de mayor prioridad." if n > maximo else ""
+        return (f'<div style="font-size:18px;font-weight:700">{titulo} '
+                f'<span style="font-size:13px;font-weight:normal;color:{GRIS}">{n}</span></div>'
+                f'<div style="font-size:12px;color:{GRIS};margin:2px 0 12px;line-height:1.4">{descripcion}{extra}</div>')
+
+    def celda(contenido: str, izquierda: bool, alto: bool = False) -> str:
+        relleno = "0 8px 12px 0" if izquierda else "0 0 12px 8px"
+        altura = f' height="{ALTO_TARJETA}"' if alto else ""
+        estilo = f"padding:{relleno};" + (f"height:{ALTO_TARJETA}px;" if alto else "")
+        return f'<td width="50%" valign="top"{altura} style="{estilo}">{contenido}</td>'
+
+    def vacio(texto: str) -> str:
+        return f'<div style="font-size:14px;color:{GRIS};padding:4px 0 8px">{texto}</div>'
+
+    filas = ["<tr>" + celda(cabeza("Presentables", f"Procesos abiertos{tope_txt} a los que Tikariy se puede presentar.",
+                                   len(presentables)), True)
+             + celda(cabeza("Adjudicados", "Empresas que acaban de ganar un contrato de lo que vende Tikariy: "
+                            "posibles clientes.", len(adjudicados)), False) + "</tr>"]
+    izq = [_tarjeta_proceso(p, ahora) for p in presentables[:maximo]] or [vacio("No hay procesos nuevos ni por cerrar.")]
+    der = [_tarjeta_adjudicado(c, ahora) for c in adjudicados[:maximo]] or [vacio("No hubo contratos adjudicados nuevos.")]
+    for i in range(max(len(izq), len(der))):
+        a, b = (izq[i] if i < len(izq) else ""), (der[i] if i < len(der) else "")
+        filas.append("<tr>" + celda(a, True, alto=a.startswith("<table")) + celda(b, False, alto=b.startswith("<table"))
+                     + "</tr>")
+    mas = [f'<div style="font-size:12px;color:{GRIS}">+ {n - maximo} más en el Excel de {nombre}</div>'
+           if n > maximo else "" for n, nombre in ((len(presentables), "presentables"), (len(adjudicados), "adjudicados"))]
+    if any(mas):
+        filas.append("<tr>" + celda(mas[0], True) + celda(mas[1], False) + "</tr>")
+    return (f'<table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;margin-top:28px">'
+            f'{"".join(filas)}</table>')
 
 
 def _kpis(cifras: list[tuple[str, str, str]]) -> str:
+    ancho = f"{100 // len(cifras)}%"
     celdas = "".join(
-        f'<td width="33%" style="padding:4px"><div style="background:#f6f8fa;border-radius:8px;padding:14px 8px;'
-        f'text-align:center"><div style="font-size:26px;font-weight:bold;color:{color}">{valor}</div>'
-        f'<div style="font-size:12px;color:#57606a;margin-top:2px">{etiqueta}</div></div></td>'
+        f'<td width="{ancho}" style="padding:4px"><div style="background:#f9fafb;border-radius:10px;padding:14px 6px;'
+        f'text-align:center"><div style="font-size:26px;font-weight:700;color:{color}">{valor}</div>'
+        f'<div style="font-size:12px;color:{GRIS};margin-top:2px">{etiqueta}</div></div></td>'
         for valor, etiqueta, color in cifras)
-    return f'<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr>{celdas}</tr></table>'
+    return f'<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px"><tr>{celdas}</tr></table>'
+
+
+def ordenar_presentables(nuevos: list[dict], pronto: list[dict]) -> list[dict]:
+    """Una sola lista: prioridad alta primero; dentro de cada prioridad, el que cierra antes."""
+    def clave(p):
+        return (ORDEN_PRIORIDAD.get(p.get("nivel") or "baja", 3), p.get("fecha_cierre") or "9999",
+                -(p.get("puntaje") or 0))
+    return sorted(pronto + nuevos, key=clave)
+
+
+def ordenar_adjudicados(adjudicados: list[dict]) -> list[dict]:
+    """Prioridad alta primero; dentro de cada prioridad, el contrato más grande."""
+    return sorted(adjudicados, key=lambda c: (ORDEN_PRIORIDAD.get(c.get("nivel") or "baja", 3),
+                                              -float(c.get("valor") or 0)))
 
 
 def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
-    """Todos los procesos, separados por ';' para que Excel en español los abra en columnas."""
+    """Presentables, separados por ';' para que Excel en español los abra en columnas."""
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=";", lineterminator="\r\n")
     w.writerow(["Sección", "Nivel", "Proceso", "Entidad", "Departamento", "Ciudad", "Cierre",
-                "Presupuesto", "Modalidad", "Enlace"])
+                "Presupuesto", "Modalidad", "Documentos", "Enlace"])
     for seccion, filas in (("Cierra pronto", pronto), ("Nuevo", nuevos)):
         for p in filas:
-            w.writerow([seccion, p.get("nivel") or "", " ".join((p.get("nombre") or "").split()),
-                        p.get("entidad") or "", p.get("departamento") or "", p.get("ciudad") or "",
+            w.writerow([seccion, p.get("nivel") or "", _suavizar(p.get("nombre")),
+                        _suavizar(p.get("entidad"), True), p.get("departamento") or "", p.get("ciudad") or "",
                         _cierre(p.get("fecha_cierre")),
                         "" if p.get("precio_base") in (None, "") else f"{float(p['precio_base']):.0f}",
-                        p.get("modalidad") or "", p.get("url") or ""])
+                        p.get("modalidad") or "", p.get("documentos") or 0, p.get("url") or ""])
+    return salida.getvalue()
+
+
+def _csv_adjudicados(adjudicados: list[dict]) -> str:
+    salida = io.StringIO()
+    w = csv.writer(salida, delimiter=";", lineterminator="\r\n")
+    w.writerow(["Nivel", "Proveedor", "Documento", "Tipo", "Correo", "Teléfono", "Entidad", "Departamento",
+                "Objeto", "Valor", "Firma", "Enlace"])
+    for c in adjudicados:
+        w.writerow([c.get("nivel") or "", _suavizar(c.get("proveedor"), True), c.get("documento_proveedor") or "",
+                    c.get("tipo_empresa") or "", c.get("correo") or "", c.get("telefono") or "",
+                    _suavizar(c.get("entidad"), True), c.get("departamento") or "", _suavizar(c.get("objeto")),
+                    "" if c.get("valor") in (None, "") else f"{float(c['valor']):.0f}",
+                    (c.get("fecha_firma") or "")[:10], c.get("url") or ""])
     return salida.getvalue()
 
 
 def armar(nuevos: list[dict], pronto: list[dict], dias_urgente: int, ahora: datetime,
-          maximo: int = 10, horas_ultima_ok: float | None = None) -> tuple[str, str, str, str]:
-    """Devuelve (asunto, html, texto plano, csv con todos los procesos)."""
+          maximo: int = 10, horas_ultima_ok: float | None = None,
+          adjudicados: list[dict] | None = None, tope: float | None = None) -> tuple[str, str, str, str, str]:
+    """Devuelve (asunto, html, texto plano, csv de presentables, csv de adjudicados)."""
+    presentables = ordenar_presentables(nuevos, pronto)
+    adjudicados = ordenar_adjudicados(adjudicados or [])
     caido = horas_ultima_ok is None or horas_ultima_ok > HORAS_ALERTA
-    asunto = (("⚠️ " if caido else "") +
-              f"Radar Tikariy · {len(nuevos)} nuevos · {len(pronto)} cierran pronto · {ahora:%d/%m/%Y}")
+    asunto = (("ALERTA · " if caido else "") +
+              f"Radar Tikariy · {len(presentables)} presentables ({len(pronto)} cierran pronto) · "
+              f"{len(adjudicados)} adjudicados · {ahora:%d/%m/%Y}")
     salud = f"Última corrida OK: {_hace(horas_ultima_ok)}"
-    color_salud = "#cf222e;font-weight:bold" if caido else "#1a7f37"
+    color_salud = "#b91c1c;font-weight:bold" if caido else "#15803d"
     if caido:
-        salud += " ⚠️ El radar no está corriendo: revisa GitHub Actions."
+        salud += ". El radar no está corriendo: revisa GitHub Actions."
     fecha = _fecha_larga(ahora)
-    total = _total(nuevos) + _total(pronto)
-    en_juego = _valor_corto(total) if total else "—"
-    kpis = _kpis([(str(len(nuevos)), "nuevos", "#0969da"),
-                  (str(len(pronto)), f"cierran en ≤ {dias_urgente} días", "#cf222e"),
-                  (en_juego, "en juego", "#1a7f37")])
-    html = f"""<!doctype html><html><body style="margin:0;padding:16px;background:#ffffff;color:#24292f;
-font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-width:640px;margin:auto">
-<div style="font-size:20px;font-weight:bold">Radar Tikariy</div>
-<div style="font-size:13px;color:#57606a">{fecha}</div>
+    kpis = _kpis([(str(len(presentables)), "presentables", "#1d4ed8"),
+                  (str(len(pronto)), f"cierran en {dias_urgente} días o menos", "#b91c1c"),
+                  (str(len(adjudicados)), "adjudicados", "#6d28d9")])
+    tope_txt = f" de hasta {_valor_corto(tope)}" if tope else ""
+    html = f"""<!doctype html><html><body style="margin:0;padding:20px 12px;background:#ffffff;color:#111827;
+font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-width:760px;margin:auto">
+<div style="font-size:22px;font-weight:700">Radar Tikariy</div>
+<div style="font-size:13px;color:{GRIS};margin-top:2px">{fecha}</div>
 {kpis}
-{_seccion("Cierran pronto", pronto, "Nada cierra pronto.", maximo, ahora)}
-{_seccion("Nuevos", nuevos, "No hubo procesos nuevos.", maximo, ahora)}
-<p style="font-size:11px;color:#8c959f;margin-top:24px;line-height:1.5">
-<span style="color:{COLOR['alta']}">●</span> relevancia alta &nbsp;
-<span style="color:{COLOR['media']}">●</span> media &nbsp;·&nbsp; Fecha en rojo: cierra en 24 h o menos.<br>
-La lista completa va en el archivo adjunto (se abre en Excel). SECOP I no publica fecha de cierre: verifícala en el enlace.</p>
-<p style="font-size:12px;color:{color_salud};margin-top:8px">{escape(salud)}</p>
+{_tablero(presentables, adjudicados, maximo, ahora, tope_txt)}
+<div style="font-size:12px;color:#9ca3af;margin-top:28px;line-height:1.6;border-top:1px solid #e5e7eb;padding-top:12px">
+Orden: prioridad alta primero; dentro de cada prioridad, los presentables que cierran antes y los adjudicados de mayor valor.<br>
+Documentos: pliego, anexos y adendas publicados en SECOP; se descargan desde el enlace del proceso.<br>
+La lista completa va en los dos Excel adjuntos.
+<div style="color:{color_salud};margin-top:6px">{escape(salud)}</div></div>
 </div></body></html>"""
 
-    def bloque(titulo: str, filas: list[dict]) -> list[str]:
-        out = [f"{titulo} ({len(filas)})", "-" * 40]
+    def bloque_p(filas: list[dict]) -> list[str]:
+        out = [f"PRESENTABLES ({len(filas)})"]
         for p in filas[:maximo]:
-            cierre = datetime.fromisoformat(p["fecha_cierre"]).strftime("%d/%m") if p.get("fecha_cierre") else "s/f"
-            out.append(f"• {_recortar(p.get('nombre'), 70)} | {_recortar(p.get('entidad'), 30)} | "
-                       f"{cierre} | {_valor_corto(p.get('precio_base'))}")
+            out.append(f"- [{(p.get('nivel') or 'baja').upper()}] {_recortar(_suavizar(p.get('nombre')), 90)}")
+            detalle = [_cuando_cierra(p.get("fecha_cierre"), ahora)[0], _valor_corto(p.get("precio_base")),
+                       _suavizar(p.get("entidad"), True), _docs(p)]
+            out.append("  " + " · ".join(filter(None, detalle)))
             out.append(f"  {p.get('url') or ''}")
         if len(filas) > maximo:
-            out.append(f"+ {len(filas) - maximo} más en el archivo adjunto")
-        return out
+            out.append(f"+ {len(filas) - maximo} más en el Excel de presentables")
+        return out + [""]
+
+    def bloque_a(filas: list[dict]) -> list[str]:
+        out = [f"ADJUDICADOS ({len(filas)})"]
+        for c in filas[:maximo]:
+            out.append(f"- [{(c.get('nivel') or 'baja').upper()}] {_recortar(_suavizar(c.get('proveedor'), True), 60)}"
+                       f" · ganó {_valor_corto(c.get('valor'))} con {_recortar(_suavizar(c.get('entidad'), True), 40)}")
+            out.append(f"  {_recortar(_suavizar(c.get('objeto')), 90)}")
+            out.append("  " + (" · ".join(filter(None, [c.get("correo"), c.get("telefono")])) or "sin datos de contacto"))
+        if len(filas) > maximo:
+            out.append(f"+ {len(filas) - maximo} más en el Excel de adjudicados")
+        return out + [""]
 
     texto = "\n".join([f"Radar Tikariy · {fecha}",
-                       f"{len(nuevos)} nuevos · {len(pronto)} cierran pronto · {en_juego} en juego", ""]
-                      + bloque("CIERRAN PRONTO", pronto) + [""] + bloque("NUEVOS", nuevos) + ["", salud])
-    return asunto, html, texto, _csv(nuevos, pronto)
+                       f"{len(presentables)} presentables ({len(pronto)} cierran pronto) · {len(adjudicados)} adjudicados",
+                       ""] + bloque_p(presentables) + bloque_a(adjudicados) + [salud])
+    return asunto, html, texto, _csv(nuevos, pronto), _csv_adjudicados(adjudicados)
 
 
-def enviar(asunto: str, html: str, texto: str, adjunto: str | None = None,
-           nombre_adjunto: str = "radar_tikariy.csv") -> None:
+def enviar(asunto: str, html: str, texto: str, adjuntos: list[tuple[str, str]] | None = None) -> None:
+    """`adjuntos`: lista de (nombre de archivo, contenido CSV)."""
     usuario = os.environ["SMTP_USER"]
     para = [c.strip() for c in os.environ["BOLETIN_PARA"].split(",") if c.strip()]
     msg = EmailMessage()
@@ -242,8 +467,8 @@ def enviar(asunto: str, html: str, texto: str, adjunto: str | None = None,
     msg["To"] = ", ".join(para)
     msg.set_content(texto)
     msg.add_alternative(html, subtype="html")
-    if adjunto:
-        msg.add_attachment(adjunto.encode("utf-8-sig"), maintype="text", subtype="csv", filename=nombre_adjunto)
+    for nombre, contenido in adjuntos or []:
+        msg.add_attachment(contenido.encode("utf-8-sig"), maintype="text", subtype="csv", filename=nombre)
     with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.getenv("SMTP_PORT") or 587), timeout=60) as s:
         s.starttls()
         s.login(usuario, os.environ["SMTP_PASSWORD"])
@@ -271,17 +496,17 @@ def vigilar(db) -> int:
     pasos = ("Revisa la pestaña Actions del repositorio (corridas fallidas o que no arrancaron) "
              "y que el proyecto de Supabase no esté pausado.")
     html = (f'<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px">'
-            f'<h2 style="color:#cf222e;margin:0 0 8px">⚠️ El Radar Tikariy no está corriendo</h2>'
+            f'<h2 style="color:#cf222e;margin:0 0 8px">El Radar Tikariy no está corriendo</h2>'
             f'<p>{escape(detalle)}</p><p>{escape(pasos)}</p>'
             + (f'<p><a href="{escape(acciones)}">Abrir GitHub Actions</a></p>' if acciones else "") + "</div>")
-    enviar("⚠️ Radar Tikariy: sin corridas exitosas", html, f"{detalle}\n{pasos}\n{acciones}")
+    enviar("ALERTA · Radar Tikariy sin corridas exitosas", html, f"{detalle}\n{pasos}\n{acciones}")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Boletín diario del Radar Tikariy")
     ap.add_argument("--niveles", default="alta,media", help="Niveles a incluir (alta,media,baja)")
-    ap.add_argument("--max", type=int, default=10, help="Máximo de procesos por sección")
+    ap.add_argument("--max", type=int, default=10, help="Tarjetas por sección (el resto va en los Excel)")
     ap.add_argument("--vista-previa", help="Escribir el HTML en esta ruta y no enviar")
     ap.add_argument("--vigilar", action="store_true", help="Solo revisar la salud del bot y alertar si hace falta")
     ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
@@ -297,9 +522,11 @@ def main(argv: list[str] | None = None) -> int:
     ahora = ahora_colombia()
     niveles = [n.strip() for n in args.niveles.split(",") if n.strip()]
     nuevos, pronto = consultar(db, dias, niveles, ahora)
+    adjudicados = consultar_adjudicados(db, niveles)
     horas = horas_desde(db.ultima_corrida_ok(), datetime.now(timezone.utc))
-    asunto, html, texto, tabla = armar(nuevos, pronto, dias, ahora, args.max, horas)
-    nombre_csv = f"radar_tikariy_{ahora:%Y-%m-%d}.csv"
+    asunto, html, texto, csv_p, csv_a = armar(nuevos, pronto, dias, ahora, args.max, horas, adjudicados,
+                                              tope=perfil["cuantia"]["maximo"])
+    adjuntos = [(f"presentables_{ahora:%Y-%m-%d}.csv", csv_p), (f"adjudicados_{ahora:%Y-%m-%d}.csv", csv_a)]
     log.info(asunto)
 
     if os.getenv("GITHUB_STEP_SUMMARY"):
@@ -308,13 +535,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.vista_previa:
         ruta = Path(args.vista_previa)
         ruta.write_text(html, encoding="utf-8")
-        ruta.with_name(nombre_csv).write_text(tabla, encoding="utf-8-sig", newline="")
-        log.info("Vista previa en %s (y %s)", ruta, nombre_csv)
+        for nombre, contenido in adjuntos:
+            ruta.with_name(nombre).write_text(contenido, encoding="utf-8-sig", newline="")
+        log.info("Vista previa en %s (y los CSV junto a ella)", ruta)
         return 0
-    enviar(asunto, html, texto, tabla, nombre_csv)
+    enviar(asunto, html, texto, adjuntos)
     sin_notificar = [p["id"] for p in nuevos + pronto if not p.get("notificado")]
     db.marcar_notificados(sin_notificar)
-    log.info("Marcados como notificados: %s", len(sin_notificar))
+    contratos = [c["id"] for c in adjudicados]
+    db.marcar_notificados(contratos, tabla="contratos")
+    log.info("Marcados como notificados: %s procesos, %s contratos", len(sin_notificar), len(contratos))
     return 0
 
 
