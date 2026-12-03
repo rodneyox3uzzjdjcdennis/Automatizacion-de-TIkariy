@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import logging
 import os
@@ -30,7 +31,7 @@ from pathlib import Path
 import yaml
 
 from radar.filtro import normalizar_texto
-from radar.main import RAIZ, ahora_colombia
+from radar.main import COLOMBIA, RAIZ, ahora_colombia
 
 log = logging.getLogger("radar.boletin")
 CAMPOS = ("id,fuente,id_proceso,nivel,puntaje,entidad,departamento,ciudad,nombre,descripcion,modalidad,precio_base,"
@@ -78,6 +79,23 @@ def horas_desde(ultima: dict | None, ahora_utc: datetime) -> float | None:
         return None
     fin = datetime.fromisoformat(ultima.get("terminada") or ultima["iniciada"])
     return (ahora_utc - fin).total_seconds() / 3600
+
+
+def perfil_version(ruta: str) -> str:
+    return hashlib.sha1(Path(ruta).read_bytes()).hexdigest()[:10]
+
+
+def ya_salio_hoy(ultimo: dict | None, hoy) -> bool:
+    """True si ya se envió un boletín real en esta fecha de Colombia.
+
+    El boletín se dispara dos veces al día: cron-job.org a las 7:30 en punto y el cron de GitHub
+    como respaldo (que llega tarde o no llega). El segundo que llegue no debe mandar otro correo."""
+    if not ultimo:
+        return False
+    inicio = datetime.fromisoformat(ultimo["iniciada"])
+    if inicio.tzinfo is None:
+        inicio = inicio.replace(tzinfo=timezone.utc)
+    return inicio.astimezone(COLOMBIA).date() == hoy
 
 
 def _hace(horas: float | None) -> str:
@@ -533,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prueba", action="store_true",
                     help="Correo de prueba: asunto con [PRUEBA], trae toda la bandeja y los adjudicados de los "
                          "últimos 7 días, y no marca nada como notificado")
+    ap.add_argument("--forzar", action="store_true", help="Enviar aunque ya haya salido el boletín de hoy")
     ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -544,6 +563,10 @@ def main(argv: list[str] | None = None) -> int:
     perfil = yaml.safe_load(Path(args.perfil).read_text(encoding="utf-8"))
     dias = perfil["cierre"]["dias_urgente"]
     ahora = ahora_colombia()
+    real = not (args.prueba or args.vista_previa)
+    if real and not args.forzar and ya_salio_hoy(db.ultima_corrida_ok("boletin"), ahora.date()):
+        log.info("El boletín de hoy ya salió: no se envía otro (usa --forzar para mandarlo igual)")
+        return 0
     niveles = [n.strip() for n in args.niveles.split(",") if n.strip()]
     nuevos, pronto = consultar(db, dias, niveles, ahora, solo_nuevos=not args.prueba)
     adjudicados = consultar_adjudicados(db, niveles, ahora - timedelta(days=7) if args.prueba else None)
@@ -565,15 +588,23 @@ def main(argv: list[str] | None = None) -> int:
             ruta.with_name(nombre).write_text(contenido, encoding="utf-8-sig", newline="")
         log.info("Vista previa en %s (y los CSV junto a ella)", ruta)
         return 0
-    enviar(asunto, html, texto, adjuntos)
     if args.prueba:
+        enviar(asunto, html, texto, adjuntos)
         log.info("Correo de prueba: no se marca nada como notificado")
         return 0
+    corrida = db.iniciar_corrida(ahora, perfil_version(args.perfil), tipo="boletin")
+    try:
+        enviar(asunto, html, texto, adjuntos)
+    except Exception as e:
+        db.cerrar_corrida(corrida, "error", error=str(e)[:500])
+        raise
     sin_notificar = [p["id"] for p in nuevos + pronto if not p.get("notificado")]
     db.marcar_notificados(sin_notificar)
     contratos = [c["id"] for c in adjudicados]
     db.marcar_notificados(contratos, tabla="contratos")
     log.info("Marcados como notificados: %s procesos, %s contratos", len(sin_notificar), len(contratos))
+    db.cerrar_corrida(corrida, "ok", {"presentables": len(nuevos), "cierran_pronto": len(pronto),
+                                      "adjudicados": len(adjudicados)})
     return 0
 
 

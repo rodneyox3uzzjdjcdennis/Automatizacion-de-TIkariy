@@ -3,6 +3,7 @@ name: Adjudicados
 # Una vez al día: contratos firmados del perfil y datos de contacto de quien los ganó.
 # Datos abiertos publica los contratos con ~3 días de rezago, así que no hace falta más seguido.
 on:
+  # Disparo puntual: cron-job.org (docs/cron-externo.md). El cron de GitHub queda de respaldo.
   schedule:
     # 10:00 UTC = 5:00 a. m. en Colombia
     - cron: "0 10 * * *"

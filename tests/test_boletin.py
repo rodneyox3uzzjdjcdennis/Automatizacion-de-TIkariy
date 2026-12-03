@@ -3,7 +3,7 @@ import io
 import unittest
 from datetime import datetime, timezone
 
-from radar.boletin import ALTO_TARJETA, _docs, _encaja, _suavizar, _valor_corto, armar, consultar, consultar_adjudicados, debe_alertar, horas_desde
+from radar.boletin import ALTO_TARJETA, _docs, _encaja, _suavizar, _valor_corto, armar, consultar, consultar_adjudicados, debe_alertar, horas_desde, ya_salio_hoy
 
 AHORA = datetime(2026, 12, 1, 9, 0)
 
@@ -206,6 +206,21 @@ class TestBoletin(unittest.TestCase):
     def test_sin_fecha_de_cierre(self):
         _, html, _, _, _ = armar([proc(1, cierre=None)], [], 3, AHORA)
         self.assertIn("Cierre: ver en SECOP", html)
+
+
+
+class TestUnaVezAlDia(unittest.TestCase):
+    """cron-job.org dispara a las 7:30 y el cron de GitHub llega horas después: solo el primero envía."""
+
+    def test_ya_salio_hoy(self):
+        from datetime import date
+        hoy = date(2026, 12, 4)
+        self.assertFalse(ya_salio_hoy(None, hoy))
+        self.assertTrue(ya_salio_hoy({"iniciada": "2026-12-04T12:30:05+00:00"}, hoy))     # 7:30 Colombia
+        self.assertFalse(ya_salio_hoy({"iniciada": "2026-12-03T15:15:00+00:00"}, hoy))    # ayer
+        # 01:00 UTC del 04/12 todavía es 03/12 en Colombia
+        self.assertFalse(ya_salio_hoy({"iniciada": "2026-12-04T01:00:00+00:00"}, hoy))
+        self.assertTrue(ya_salio_hoy({"iniciada": "2026-12-05T01:00:00+00:00"}, hoy))
 
 
 if __name__ == "__main__":

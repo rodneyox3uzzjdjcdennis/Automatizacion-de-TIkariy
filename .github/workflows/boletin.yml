@@ -1,8 +1,9 @@
 name: Boletín diario
 
 on:
+  # El disparo puntual lo hace cron-job.org a las 7:30 (ver docs/cron-externo.md).
+  # Este cron de GitHub queda de respaldo: suele llegar tarde y, si el boletín ya salió hoy, no manda otro.
   schedule:
-    # 12:30 UTC = 7:30 a. m. en Colombia, después de la corrida del radar de las 7:17
     - cron: "30 12 * * *"
   workflow_dispatch:
     inputs:
@@ -10,6 +11,14 @@ on:
         description: "Correo de prueba: [PRUEBA] en el asunto, no marca nada como notificado"
         type: boolean
         default: false
+      forzar:
+        description: "Enviar aunque el boletín de hoy ya haya salido"
+        type: boolean
+        default: false
+
+concurrency:
+  group: boletin
+  cancel-in-progress: false
 
 jobs:
   boletin:
@@ -45,9 +54,12 @@ jobs:
           BOLETIN_PARA: ${{ secrets.BOLETIN_PARA }}
           BOLETIN_DE: ${{ secrets.BOLETIN_DE }}
           PRUEBA: ${{ github.event.inputs.prueba }}
+          FORZAR: ${{ github.event.inputs.forzar }}
         run: |
           if [ "$PRUEBA" = "true" ]; then
             python -m radar.boletin --prueba
+          elif [ "$FORZAR" = "true" ]; then
+            python -m radar.boletin --forzar
           else
             python -m radar.boletin
           fi

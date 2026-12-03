@@ -3,6 +3,7 @@ name: Vigilancia del radar
 # Cada hora revisa la última corrida exitosa del radar. Si pasan más de 6 h sin una,
 # manda un correo de alerta (y un recordatorio cada 12 h mientras siga caído).
 on:
+  # Disparo puntual: cron-job.org (docs/cron-externo.md). El cron de GitHub queda de respaldo.
   schedule:
     - cron: "47 * * * *"
   workflow_dispatch:

@@ -1,6 +1,7 @@
 name: Radar SECOP
 
 on:
+  # Disparo puntual: cron-job.org (docs/cron-externo.md). El cron de GitHub queda de respaldo.
   schedule:
     # Cada 3 horas, al minuto 17 (hora UTC). En Colombia: 1:17, 4:17, 7:17, 10:17, 13:17, 16:17, 19:17, 22:17
     - cron: "17 */3 * * *"

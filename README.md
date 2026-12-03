@@ -80,6 +80,7 @@ Ningún proceso se borra: los descartados quedan en `analisis` con su `motivo`, 
 - **SECOP I no trae fecha de cierre** en datos abiertos. Esos procesos aparecen con cierre vacío y hay que verificarlo en el enlace.
 - **Códigos UNSPSC.** Las familias de `perfil.yaml` hay que confirmarlas contra el RUP real de Tikariy.
 - **Repositorio privado.** Mantén el repositorio privado: GitHub desactiva los cron de repositorios públicos sin actividad en 60 días.
+- **Horarios puntuales.** Los crons de GitHub llegan tarde o no llegan; los flujos los dispara cron-job.org a la hora exacta y los `schedule:` quedan de respaldo. Configuración en [docs/cron-externo.md](docs/cron-externo.md). El boletín sale una sola vez por día (`--forzar` para reenviarlo).
 
 ## Boletín diario por correo
 
