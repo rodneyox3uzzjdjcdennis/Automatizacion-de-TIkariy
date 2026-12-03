@@ -152,5 +152,15 @@ class TestAdjudicados(unittest.TestCase):
         self.assertEqual(stats["sin_datos_de_contacto"], 0)
 
 
+class TestSoloUtiles(unittest.TestCase):
+    def test_guarda_relevantes_y_los_que_ya_estaban(self):
+        from radar.main import solo_utiles
+        procesos = [{"clave": f"secop2:{i}", "fuente": "secop2", "id_proceso": str(i)} for i in range(4)]
+        analisis = [{"clave": f"secop2:{i}", "relevante": i == 0} for i in range(4)]
+        p, a = solo_utiles(procesos, analisis, {("secop2", "2")})
+        self.assertEqual([x["id_proceso"] for x in p], ["0", "2"])     # 0 relevante, 2 ya estaba (p. ej. cerró)
+        self.assertEqual([x["clave"] for x in a], ["secop2:0", "secop2:2"])
+
+
 if __name__ == "__main__":
     unittest.main()

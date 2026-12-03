@@ -67,6 +67,14 @@ class Supabase:
             if len(pagina) < 1000:
                 return filas
 
+    def rpc(self, funcion: str, args: dict | None = None) -> Any:
+        """Llama una función de Postgres (p. ej. limpiar_datos_viejos)."""
+        return self._ok(self.s.post(f"{self.url}/rpc/{funcion}", json=args or {}, timeout=120)).json()
+
+    def claves_existentes(self) -> set[tuple[str, str]]:
+        """(fuente, id_proceso) de todo lo que hay en `procesos` (solo relevantes: son pocos miles como mucho)."""
+        return {(r["fuente"], r["id_proceso"]) for r in self.leer("procesos", {"select": "fuente,id_proceso"})}
+
     def ultima_corrida_ok(self, tipo: str = "radar") -> dict | None:
         r = self._ok(self.s.get(f"{self.url}/corridas", params={
             "estado": "eq.ok", "tipo": f"eq.{tipo}", "order": "iniciada.desc", "limit": 1,

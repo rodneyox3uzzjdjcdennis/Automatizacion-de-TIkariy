@@ -82,6 +82,14 @@ def guardar(db, procesos: list[dict], analisis: list[dict]) -> int:
     return omitidos
 
 
+def solo_utiles(procesos: list[dict], analisis: list[dict], existentes: set[tuple[str, str]]) -> tuple[list[dict], list[dict]]:
+    """Deja los relevantes y los que ya están en la base (para enterarse de que cerraron o se cancelaron).
+    Lo demás no se guarda: es el ~97 % de lo leído y solo ocuparía espacio."""
+    relevantes = {a["clave"] for a in analisis if a["relevante"]}
+    claves = {p["clave"] for p in procesos if p["clave"] in relevantes or (p["fuente"], p["id_proceso"]) in existentes}
+    return [p for p in procesos if p["clave"] in claves], [a for a in analisis if a["clave"] in claves]
+
+
 def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None) -> tuple[list[dict], dict]:
     por_id: dict[str, dict] = {}
     stats = {}
@@ -139,6 +147,12 @@ def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
     except Exception as e:  # sin documentos el boletín igual sirve
         log.exception("No se pudieron actualizar los documentos")
         stats["documentos"] = f"error: {str(e)[:200]}"
+    # Limpieza: procesos que dejaron de ser relevantes o cerraron hace más de 30 días, corridas viejas.
+    try:
+        stats["limpieza"] = db.rpc("limpiar_datos_viejos")
+    except Exception as e:
+        log.exception("No se pudo limpiar la base")
+        stats["limpieza"] = f"error: {str(e)[:200]}"
     return stats
 
 
@@ -250,7 +264,9 @@ def main(argv: list[str] | None = None) -> int:
         })
 
         if db:
-            stats["omitidos_db"] = guardar(db, procesos, analisis)
+            utiles_p, utiles_a = solo_utiles(procesos, analisis, db.claves_existentes())
+            stats["guardados"] = len(utiles_p)
+            stats["omitidos_db"] = guardar(db, utiles_p, utiles_a)
             db.cerrar_corrida(corrida, "ok", stats)
 
         ruta = escribir_csv(procesos, analisis, Path(args.salida))

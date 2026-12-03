@@ -11,7 +11,9 @@ GitHub Actions (cada 3 h) → datos.gov.co (SECOP II p6dx-8zbt · SECOP I f789-7
 ## Puesta en marcha (unos 15 minutos)
 
 ### 1. Crear las tablas en Supabase
-Abre Supabase → **SQL Editor** → **New query**. Pega el contenido de `supabase/migrations/20261201000000_radar_inicial.sql` y dale **Run**.
+Todo el esquema está en una sola migración: `supabase/migrations/20261203100000_esquema.sql`. Con la CLI vinculada al proyecto:
+`npx supabase db push --remote --yes` (proyecto nuevo) o `npx supabase db reset --linked` (borra todo y lo crea de cero).
+Sin CLI: Supabase → **SQL Editor** → pegar el archivo → **Run**.
 
 ### 2. Copiar las llaves de Supabase
 En **Project Settings → API**, copia:
@@ -29,7 +31,9 @@ Crea una cuenta en datos.gov.co. Luego ve a **Developer Settings → Create New 
 3. Crea los tres secrets del paso anterior.
 
 ### 5. Primera carga
-En GitHub ve a **Actions → Radar SECOP → Run workflow**. Escribe `dias = 30` para cargar el último mes. Desde ahí el cron corre solo cada 3 horas y en cada corrida relee los últimos 3 días.
+En GitHub ve a **Actions → Radar SECOP → Run workflow** con `dias = 30`, y a **Actions → Adjudicados → Run workflow** con `dias = 180`. Desde ahí todo corre solo: el radar cada 3 horas (relee los últimos 3 días) y los adjudicados una vez al día.
+
+**Qué se guarda:** solo los procesos relevantes (y los que ya estaban, para registrar si cierran o se cancelan). Cada mañana, antes del boletín, `limpiar_datos_viejos()` borra los procesos que dejaron de ser relevantes o cerraron hace más de 30 días (con su análisis y documentos) y las corridas de más de 90 días. Los contratos y proveedores no se borran: son la base de contactos. Lo que tenga seguimiento del equipo tampoco se borra.
 
 Revisa el resultado en:
 - **Actions:** el resumen de cada corrida y el CSV descargable.

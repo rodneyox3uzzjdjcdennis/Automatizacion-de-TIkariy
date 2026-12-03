@@ -48,6 +48,12 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
 - Migración: `supabase/migrations/20261203000000_adjudicados_y_presentables.sql`. Pruebas: 38, todas pasan.
 - Workflow nuevo: `adjudicados.yml` (5:00 a. m. Colombia).
 
+### 7. Orden y base reiniciada (03/12/2026)
+- Las tres migraciones se fusionaron en una: `supabase/migrations/20261203100000_esquema.sql`. Se quitó la tabla `entidades`, que nunca se usó.
+- El radar ya no guarda todo lo que lee (antes eran ~20.700 procesos para ~475 útiles): solo los relevantes y los que ya estaban.
+- Limpieza diaria `limpiar_datos_viejos()`: procesos no relevantes o cerrados hace más de 30 días, y corridas de más de 90 días.
+- La base se reinició y se recargó: procesos de 30 días (marcados como ya notificados) y adjudicados de 180 días.
+
 ## Pendientes
 
 1. **Aplicar la migración y subir todo** (diseño del boletín + confiabilidad) con commit + push. Después, enviar un boletín de prueba.
