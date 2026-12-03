@@ -133,6 +133,13 @@ class TestBoletin(unittest.TestCase):
                          "Encaja por: kit escolar, material didactico, código UNSPSC 6010.")
         self.assertEqual(_encaja("contexto: primera infancia + dotacion"), "Encaja por: primera infancia y dotacion.")
         self.assertEqual(_encaja(None), "")
+        # Las tildes salen del texto original del proceso; el plural también.
+        self.assertEqual(_encaja("producto: material didactico, papeleria, juguete",
+                                 "COMPRA DE MATERIAL DIDÁCTICO, PAPELERÍA Y JUGUETES PARA EL CDI"),
+                         "Encaja por: material didáctico, papelería, juguetes.")
+        self.assertEqual(_encaja("contexto: ninos + dotacion", "Dotación para niños del ICBF"),
+                         "Encaja por: niños y dotación.")
+        self.assertEqual(_encaja("contexto: icbf + kit", "kits"), "Encaja por: ICBF y kits.")
         p = dict(proc(1), modalidad="Mínima cuantía", fecha_publicacion="2026-11-28T08:00:00",
                  motivo="producto: kit escolar", descripcion="Kits escolares <b>")
         adj = [{"id": 1, "proveedor": "GRUPO ROBAYO SAS", "tipo_empresa": "Persona Jurídica", "es_pyme": True,
@@ -143,7 +150,7 @@ class TestBoletin(unittest.TestCase):
         self.assertIn("Lo contrata Municipio X (Boyacá) por mínima cuantía.", html)
         self.assertIn("Recibe ofertas hasta el mié 02/12, 10:00 a. m. · publicado el 28/11.", html)
         self.assertNotIn("Objeto: Kits escolares", html)                 # la descripción repite el título: no se pone
-        self.assertIn("Encaja por: kit escolar.", html)
+        self.assertIn("Encaja por: kits escolares.", html)          # como está escrito en el título
         self.assertIn("Persona jurídica, pyme.", html)
         self.assertIn("Firmó el 28/11 con INDER (Medellín, Antioquia) por mínima cuantía, vigente hasta el 21/12.", html)
         self.assertIn("Objeto: Suministro de balones", html)
@@ -179,6 +186,16 @@ class TestBoletin(unittest.TestCase):
         self.assertEqual(len(filas), 1 + 3)                            # el Excel lleva todos, no solo los 2 del correo
         self.assertEqual(filas[1][4], "ventas@robayo.co")
         self.assertEqual(filas[3][4], "")
+    def test_modo_prueba_no_filtra_por_notificado(self):
+        db = DBFalsa([proc(1)], [])
+        consultar(db, 3, ["alta"], AHORA, solo_nuevos=False)
+        self.assertNotIn("notificado", db.params[0])
+        db = DBFalsa([], [])
+        db.respuestas = [[]]
+        consultar_adjudicados(db, ["alta"], firmados_desde=datetime(2026, 11, 24))
+        self.assertNotIn("notificado", db.params[0])
+        self.assertEqual(db.params[0]["fecha_firma"], "gte.2026-11-24T00:00:00")
+
     def test_consulta_adjudicados_no_notificados(self):
         db = DBFalsa([], [])
         db.respuestas = [[{"id": 1}]]

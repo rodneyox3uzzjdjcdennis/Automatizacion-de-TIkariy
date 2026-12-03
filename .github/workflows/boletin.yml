@@ -5,6 +5,11 @@ on:
     # 12:30 UTC = 7:30 a. m. en Colombia, después de la corrida del radar de las 7:17
     - cron: "30 12 * * *"
   workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Correo de prueba: [PRUEBA] en el asunto, no marca nada como notificado"
+        type: boolean
+        default: false
 
 jobs:
   boletin:
@@ -39,4 +44,10 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           BOLETIN_PARA: ${{ secrets.BOLETIN_PARA }}
           BOLETIN_DE: ${{ secrets.BOLETIN_DE }}
-        run: python -m radar.boletin
+          PRUEBA: ${{ github.event.inputs.prueba }}
+        run: |
+          if [ "$PRUEBA" = "true" ]; then
+            python -m radar.boletin --prueba
+          else
+            python -m radar.boletin
+          fi

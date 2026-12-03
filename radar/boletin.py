@@ -19,6 +19,7 @@ import csv
 import io
 import logging
 import os
+import re
 import smtplib
 import sys
 from datetime import datetime, timedelta, timezone
@@ -42,12 +43,15 @@ HORAS_ALERTA = 6          # sin una corrida exitosa en este tiempo → alerta
 REPETIR_ALERTA = 12       # mientras siga caído, recordar cada tantas horas
 
 
-def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime) -> tuple[list[dict], list[dict]]:
-    """Presentables: devuelve (nuevos, cierran_pronto). `ahora` es hora de Colombia sin zona, como fecha_cierre."""
+def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime,
+              solo_nuevos: bool = True) -> tuple[list[dict], list[dict]]:
+    """Presentables: devuelve (nuevos, cierran_pronto). `ahora` es hora de Colombia sin zona, como fecha_cierre.
+    Con `solo_nuevos=False` (correo de prueba) trae toda la bandeja, aunque ya se haya notificado."""
     filtro_nivel = f"in.({','.join(niveles)})"
-    nuevos = db.leer("v_presentables", {
-        "select": CAMPOS, "nivel": filtro_nivel,
-        "notificado": "is.null", "order": "puntaje.desc,fecha_cierre.asc"})
+    params = {"select": CAMPOS, "nivel": filtro_nivel, "order": "puntaje.desc,fecha_cierre.asc"}
+    if solo_nuevos:
+        params["notificado"] = "is.null"
+    nuevos = db.leer("v_presentables", params)
     pronto = db.leer("v_presentables", {
         "select": CAMPOS, "nivel": filtro_nivel,
         "and": f"(fecha_cierre.gte.{ahora.isoformat(timespec='seconds')},"
@@ -57,11 +61,15 @@ def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime) -> tup
     return [p for p in nuevos if p["id"] not in en_pronto], pronto
 
 
-def consultar_adjudicados(db, niveles: list[str]) -> list[dict]:
-    """Contratos del perfil que todavía no salieron en un boletín, los de mejor puntaje y mayor valor primero."""
-    return db.leer("v_adjudicados", {
-        "select": CAMPOS_ADJ, "nivel": f"in.({','.join(niveles)})", "notificado": "is.null",
-        "order": "puntaje.desc,valor.desc.nullslast"})
+def consultar_adjudicados(db, niveles: list[str], firmados_desde: datetime | None = None) -> list[dict]:
+    """Contratos del perfil que todavía no salieron en un boletín, los de mejor puntaje y mayor valor primero.
+    Con `firmados_desde` (correo de prueba) trae los firmados desde esa fecha, notificados o no."""
+    params = {"select": CAMPOS_ADJ, "nivel": f"in.({','.join(niveles)})", "order": "puntaje.desc,valor.desc.nullslast"}
+    if firmados_desde:
+        params["fecha_firma"] = f"gte.{firmados_desde.isoformat(timespec='seconds')}"
+    else:
+        params["notificado"] = "is.null"
+    return db.leer("v_adjudicados", params)
 
 
 def horas_desde(ultima: dict | None, ahora_utc: datetime) -> float | None:
@@ -233,15 +241,28 @@ def _docs(p: dict) -> str:
     return f"{total} documento{'s' if total != 1 else ''}" if total else ""
 
 
-def _encaja(motivo: str | None) -> str:
-    """'producto: kit escolar, material didactico; UNSPSC 6010; ojo: obra' → 'Encaja por: kit escolar, material didactico'."""
+def _como_se_escribe(termino: str, texto: str) -> str:
+    """El filtro compara sin tildes ('material didactico'). Busca el término en el texto original del proceso
+    para devolverlo como está escrito ('material didáctico'); si no lo encuentra, lo deja como viene."""
+    palabras = re.findall(r"\w+", texto or "")
+    normales = [normalizar_texto(w) for w in palabras]
+    buscadas = termino.split()
+    for i in range(len(palabras) - len(buscadas) + 1):
+        if all(normales[i + k] in (b, b + "s", b + "es") for k, b in enumerate(buscadas)):
+            return " ".join(w.upper() if w.lower() in SIGLAS else w.lower() for w in palabras[i:i + len(buscadas)])
+    return termino.upper() if termino in SIGLAS else termino
+
+
+def _encaja(motivo: str | None, texto: str = "") -> str:
+    """'producto: kit escolar, material didactico; UNSPSC 6010; ojo: obra' →
+    'Encaja por: kit escolar, material didáctico, código UNSPSC 6010.' (con las tildes del texto original)."""
     partes = []
     for parte in (motivo or "").split(";"):
         parte = parte.strip()
         if parte.startswith("producto:"):
-            partes.append(parte.split(":", 1)[1].strip())
+            partes.append(", ".join(_como_se_escribe(t.strip(), texto) for t in parte.split(":", 1)[1].split(",")))
         elif parte.startswith("contexto:"):
-            partes.append(parte.split(":", 1)[1].strip().replace(" + ", " y "))
+            partes.append(" y ".join(_como_se_escribe(t.strip(), texto) for t in parte.split(":", 1)[1].split("+")))
         elif parte.startswith("UNSPSC"):
             partes.append("código " + parte)
     return f"Encaja por: {_recortar(', '.join(partes), 70)}." if partes else ""
@@ -269,7 +290,7 @@ def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
                        + (f" · publicado el {_dia(p.get('fecha_publicacion'))}." if p.get("fecha_publicacion") else "."))
     else:
         resumen.append("SECOP I no publica la fecha de cierre: revísala en el enlace.")
-    resumen.append(escape(_encaja(p.get("motivo"))))
+    resumen.append(escape(_encaja(p.get("motivo"), f"{p.get('nombre') or ''} {p.get('descripcion') or ''}")))
     texto, fondo, color = _cuando_cierra(p.get("fecha_cierre"), ahora)
     pie = _chip(texto, fondo, color) + (_chip(_docs(p), enlace=p.get("url")) if _docs(p) else "")
     return _tarjeta(COLOR.get(p.get("nivel") or "baja", GRIS), _valor_corto(p.get("precio_base")),
@@ -299,7 +320,7 @@ def _tarjeta_adjudicado(c: dict, ahora: datetime) -> str:
     resumen = [escape(perfil.capitalize()) + "." if perfil else "",
                escape(f"{firma}{_lugar(c.get('entidad'), c.get('ciudad'), c.get('departamento'))}{modalidad}{vigencia}."),
                "Objeto: " + escape(_recortar(_suavizar(c.get("objeto")), 120)),
-               escape(_encaja(c.get("motivo")))]
+               escape(_encaja(c.get("motivo"), c.get("objeto") or ""))]
     return _tarjeta(COLOR.get(c.get("nivel") or "baja", GRIS), _valor_corto(c.get("valor")),
                     _chip_prioridad(c.get("nivel")),
                     _enlace(c.get("url"), escape(_recortar(_suavizar(c.get("proveedor"), titulo=True), 55))),
@@ -509,6 +530,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max", type=int, default=10, help="Tarjetas por sección (el resto va en los Excel)")
     ap.add_argument("--vista-previa", help="Escribir el HTML en esta ruta y no enviar")
     ap.add_argument("--vigilar", action="store_true", help="Solo revisar la salud del bot y alertar si hace falta")
+    ap.add_argument("--prueba", action="store_true",
+                    help="Correo de prueba: asunto con [PRUEBA], trae toda la bandeja y los adjudicados de los "
+                         "últimos 7 días, y no marca nada como notificado")
     ap.add_argument("--perfil", default=str(RAIZ / "config" / "perfil.yaml"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -521,12 +545,14 @@ def main(argv: list[str] | None = None) -> int:
     dias = perfil["cierre"]["dias_urgente"]
     ahora = ahora_colombia()
     niveles = [n.strip() for n in args.niveles.split(",") if n.strip()]
-    nuevos, pronto = consultar(db, dias, niveles, ahora)
-    adjudicados = consultar_adjudicados(db, niveles)
+    nuevos, pronto = consultar(db, dias, niveles, ahora, solo_nuevos=not args.prueba)
+    adjudicados = consultar_adjudicados(db, niveles, ahora - timedelta(days=7) if args.prueba else None)
     horas = horas_desde(db.ultima_corrida_ok(), datetime.now(timezone.utc))
     asunto, html, texto, csv_p, csv_a = armar(nuevos, pronto, dias, ahora, args.max, horas, adjudicados,
                                               tope=perfil["cuantia"]["maximo"])
     adjuntos = [(f"presentables_{ahora:%Y-%m-%d}.csv", csv_p), (f"adjudicados_{ahora:%Y-%m-%d}.csv", csv_a)]
+    if args.prueba:
+        asunto = "[PRUEBA] " + asunto
     log.info(asunto)
 
     if os.getenv("GITHUB_STEP_SUMMARY"):
@@ -540,6 +566,9 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Vista previa en %s (y los CSV junto a ella)", ruta)
         return 0
     enviar(asunto, html, texto, adjuntos)
+    if args.prueba:
+        log.info("Correo de prueba: no se marca nada como notificado")
+        return 0
     sin_notificar = [p["id"] for p in nuevos + pronto if not p.get("notificado")]
     db.marcar_notificados(sin_notificar)
     contratos = [c["id"] for c in adjudicados]
