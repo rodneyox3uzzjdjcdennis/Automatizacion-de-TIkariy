@@ -41,6 +41,13 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
 
 > ⚠️ **Orden para publicarlo:** primero aplicar la migración (`npx supabase db push`) y después subir el código. Si se sube el código sin la migración, el boletín falla.
 
+### 6. Presentables y adjudicados (03/12/2026)
+- **Presentables:** la bandeja y el boletín ahora solo muestran procesos de **5 a 70 millones**. La revalidación diaria saca los de más de 70 M que ya estaban.
+- **Documentos de cada presentable:** lista clasificada (pliego, estudio previo, anexos y formatos, adendas, CDP, riesgos…) con enlace. Se refresca a diario. Ficha por proceso con `python -m radar.ficha <ID>`.
+- **Adjudicados:** contratos firmados del perfil (cualquier monto) con el ganador y sus datos de contacto (correo, teléfono, dirección, representante legal). Corre a diario. En una prueba de 30 días salieron 708 contratos de 574 proveedores (158 alta, 213 media, 337 baja).
+- Migración: `supabase/migrations/20261203000000_adjudicados_y_presentables.sql`. Pruebas: 38, todas pasan.
+- Workflow nuevo: `adjudicados.yml` (5:00 a. m. Colombia).
+
 ## Pendientes
 
 1. **Aplicar la migración y subir todo** (diseño del boletín + confiabilidad) con commit + push. Después, enviar un boletín de prueba.

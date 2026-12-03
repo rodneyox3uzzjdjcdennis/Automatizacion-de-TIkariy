@@ -98,6 +98,25 @@ Para activarlo, crea estos *repository secrets* además de los de Supabase:
 
 Para verlo sin enviarlo: `python -m radar.boletin --vista-previa salida/boletin.html`.
 
+## Dos categorías: presentables y adjudicados
+
+**Presentables** son los procesos abiertos del perfil con presupuesto entre 5 y **70 millones** (`cuantia` en `config/perfil.yaml`). Son los que salen en la bandeja (`v_bandeja`, `v_presentables`) y en el boletín.
+- Cada día, antes del boletín, se guarda en la tabla `documentos` la lista de archivos de cada uno: estudio previo, pliego o invitación, anexos y formatos, adendas, CDP, matriz de riesgos, etc. Viene del dataset *SECOP II – Archivos Descarga Histórico 2026* (`dmgg-8hin`) y cada archivo queda clasificado por tipo.
+- Los archivos **no se descargan solos**: SECOP rechaza las descargas automáticas (HTTP 403). Los enlaces sí abren desde el navegador.
+- Ficha de un proceso (datos completos + documentos en orden para armar la oferta):
+  `python -m radar.ficha CO1.REQ.11136804 --abrir` → `salida/fichas/CO1.REQ.11136804.html`
+- SECOP I no publica sus documentos en datos abiertos: para esos procesos la ficha solo trae el enlace.
+- ⚠️ El dataset de documentos cambia de id cada año (`DATASET_DOCUMENTOS` en `radar/secop.py`). En enero de 2027 hay que poner el de "Histórico 2027".
+
+**Adjudicados** son los contratos ya firmados cuyo objeto es del perfil, sin importar el monto. Sirven para contactar al ganador y ofrecerle lo que necesita para cumplir el contrato.
+- `adjudicados.yml` corre todos los días a las 5:00 a. m. Lee *SECOP II – Contratos Electrónicos* (`jbjy-vk9h`) y cruza al ganador con *Proveedores Registrados* (`qmzu-gj57`), que trae correo, teléfono, dirección y representante legal.
+- Tablas `contratos` y `proveedores`. Vistas `v_adjudicados` (un renglón por contrato) y `v_directorio_proveedores` (uno por proveedor, con cuántos contratos y por cuánto).
+- Carga inicial: Actions → Adjudicados → Run workflow → `dias` = 180.
+- El nivel `baja` trae ruido (pólizas, elementos de protección personal). Para contactar, usa `alta` y `media`.
+- ⚠️ Muchos ganadores son **personas naturales**. Sus datos son públicos en SECOP, pero usarlos para email marketing exige cumplir la Ley 1581 de 2012 (habeas data): autorización o base legal, aviso de privacidad y opción de darse de baja.
+
+`fuente` ya no está limitada a `secop1`/`secop2`, para poder sumar otros portales (por ejemplo, Fiduprevisora).
+
 ## Siguiente fase
 1. Análisis con IA de los relevantes: resumen, línea de Tikariy, riesgos y decisión AVANZAR / REVISAR / DESCARTAR (columnas ya creadas en `analisis`).
 2. Dashboard (Next.js + Supabase Auth) sobre `v_bandeja` y `seguimiento`.

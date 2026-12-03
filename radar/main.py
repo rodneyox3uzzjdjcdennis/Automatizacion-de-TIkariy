@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from radar import secop
+from radar import documentos, secop
 from radar.filtro import Filtro
 
 log = logging.getLogger("radar")
@@ -132,6 +132,13 @@ def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
     stats["siguen_relevantes"] = sum(a["relevante"] for a in analisis)
     stats["dejan_de_serlo"] = len(analisis) - stats["siguen_relevantes"]
     stats["omitidos_db"] = guardar(db, procesos, analisis)
+    # Documentos de los presentables (pliego, anexos, adendas…): se refrescan a diario antes del boletín.
+    try:
+        presentables = db.leer("v_presentables", {"select": "id,id_portafolio", "fuente": "eq.secop2"})
+        stats["documentos"] = documentos.actualizar(db, presentables)
+    except Exception as e:  # sin documentos el boletín igual sirve
+        log.exception("No se pudieron actualizar los documentos")
+        stats["documentos"] = f"error: {str(e)[:200]}"
     return stats
 
 

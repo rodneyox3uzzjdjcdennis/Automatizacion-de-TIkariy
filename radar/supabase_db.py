@@ -67,9 +67,9 @@ class Supabase:
             if len(pagina) < 1000:
                 return filas
 
-    def ultima_corrida_ok(self) -> dict | None:
+    def ultima_corrida_ok(self, tipo: str = "radar") -> dict | None:
         r = self._ok(self.s.get(f"{self.url}/corridas", params={
-            "estado": "eq.ok", "order": "iniciada.desc", "limit": 1,
+            "estado": "eq.ok", "tipo": f"eq.{tipo}", "order": "iniciada.desc", "limit": 1,
             "select": "id,iniciada,terminada,desde"}, timeout=60))
         filas = r.json()
         return filas[0] if filas else None
@@ -85,9 +85,9 @@ class Supabase:
     def guardar_perfil(self, version: str, contenido: dict) -> None:
         self.upsert("perfiles", [{"version": version, "contenido": contenido}], "version")
 
-    def iniciar_corrida(self, desde: datetime, version: str) -> int:
+    def iniciar_corrida(self, desde: datetime, version: str, tipo: str = "radar") -> int:
         return self.insertar("corridas", {"desde": desde.isoformat(timespec="seconds"),
-                                          "perfil_version": version})["id"]
+                                          "perfil_version": version, "tipo": tipo})["id"]
 
     def cerrar_corrida(self, id_: int, estado: str, estadisticas: dict[str, Any] | None = None,
                        error: str | None = None) -> None:

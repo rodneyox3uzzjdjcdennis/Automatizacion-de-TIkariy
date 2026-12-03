@@ -99,7 +99,9 @@ class Filtro:
         return sorted({c[:4] for c in codigos if c and c[:4] in self.familias})
 
     # ------------------------------------------------------------------
-    def evaluar(self, proc: dict, ahora: datetime | None = None) -> Resultado:
+    def evaluar(self, proc: dict, ahora: datetime | None = None, solo_tema: bool = False) -> Resultado:
+        """Con `solo_tema` (contratos ya adjudicados) no se miran modalidad, cierre, cuantía ni región:
+        solo si el objeto tiene que ver con lo que vende Tikariy."""
         ahora = ahora or datetime.now()
         texto = normalizar_texto(" ".join(filter(None, [proc.get("nombre"), proc.get("descripcion")])))
 
@@ -122,14 +124,15 @@ class Filtro:
             return Resultado(False, 0, None, motivo, False, coinc)
 
         # 1. Filtros duros
-        if self.modalidad_excluida(proc.get("modalidad")):
-            return descartar(f"Modalidad excluida: {proc.get('modalidad')}")
-        if cierre_dt and cierre_dt < ahora:
-            return descartar("Proceso ya cerrado")
-        if precio and not (self.cmin <= precio <= self.cmax):
-            return descartar(f"Cuantía fuera de rango: ${precio:,.0f}".replace(",", "."))
-        if self.region_dura and not region:
-            return descartar("Fuera de las regiones prioritarias")
+        if not solo_tema:
+            if self.modalidad_excluida(proc.get("modalidad")):
+                return descartar(f"Modalidad excluida: {proc.get('modalidad')}")
+            if cierre_dt and cierre_dt < ahora:
+                return descartar("Proceso ya cerrado")
+            if precio and not (self.cmin <= precio <= self.cmax):
+                return descartar(f"Cuantía fuera de rango: ${precio:,.0f}".replace(",", "."))
+            if self.region_dura and not region:
+                return descartar("Fuera de las regiones prioritarias")
 
         # 2. Coincidencia temática
         fuerte = bool(prod or fam)
@@ -157,12 +160,12 @@ class Filtro:
             razones.append("UNSPSC " + ", ".join(fam))
         if region:
             pts += self.pts["region_prioritaria"]
-        if precio and self.cmin <= precio <= self.cmax:
+        if precio and self.cmin <= precio <= self.cmax and not solo_tema:
             pts += self.pts["cuantia_en_rango"]
         if exc:
             pts += self.pts["penalizacion_exclusion"]
             razones.append("ojo: " + ", ".join(exc[:2]))
-        if not precio:
+        if not precio and not solo_tema:
             razones.append("sin precio publicado")
         pts = max(0, min(100, pts))
 

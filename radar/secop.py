@@ -1,8 +1,11 @@
 """Lectura de SECOP I y SECOP II desde datos abiertos (API Socrata de datos.gov.co).
 
-Datasets (confirmados el 2026-12-01):
+Datasets (confirmados el 2026-12-01 y 2026-12-03):
   SECOP II – Procesos de Contratación: p6dx-8zbt (actualización diaria)
   SECOP I  – Procesos de Compra Pública: f789-7hwg (actualización diaria)
+  SECOP II – Contratos Electrónicos: jbjy-vk9h (adjudicados; ~3 días de rezago)
+  SECOP II – Proveedores Registrados: qmzu-gj57 (correo, teléfono, dirección del proveedor)
+  SECOP II – Archivos Descarga Histórico 2026: dmgg-8hin (documentos de cada proceso)
 """
 from __future__ import annotations
 
@@ -20,6 +23,9 @@ log = logging.getLogger(__name__)
 BASE = "https://www.datos.gov.co/resource"
 DATASET_SECOP_II = "p6dx-8zbt"
 DATASET_SECOP_I = "f789-7hwg"
+DATASET_CONTRATOS = "jbjy-vk9h"
+DATASET_PROVEEDORES = "qmzu-gj57"
+DATASET_DOCUMENTOS = "dmgg-8hin"     # cambia cada año: "Archivos Descarga Historico 2027" tendrá otro id
 PAGINA = 1000
 
 # Estados de SECOP I en los que todavía se puede participar
@@ -102,10 +108,35 @@ def leer_por_id(fuente: str, ids: list[str], lote: int = 100, **kw) -> Iterator[
         yield from consultar(dataset, f"{campo} in ({_soql_lista(ids[i:i + lote])})", orden, **kw)
 
 
+def leer_contratos(desde_actualizacion: datetime, desde_firma: datetime, tipos: list[str], **kw) -> Iterator[dict]:
+    """Contratos de SECOP II firmados desde `desde_firma` que son nuevos o cambiaron desde `desde_actualizacion`.
+    Ojo: ~93 % de los contratos no trae `ultima_actualizacion` (nunca se modificaron): para esos cuenta la firma.
+    `tipos` limita el tipo de contrato (fuera prestación de servicios, obra, etc.) para bajar el volumen."""
+    act = _fecha_soql(desde_actualizacion)
+    where = (f"fecha_de_firma >= '{_fecha_soql(desde_firma)}' "
+             f"AND (ultima_actualizacion >= '{act}' OR (ultima_actualizacion is null AND fecha_de_firma >= '{act}'))")
+    if tipos:
+        where += f" AND tipo_de_contrato in ({_soql_lista(tipos)})"
+    return consultar(DATASET_CONTRATOS, where, "fecha_de_firma, id_contrato", **kw)
+
+
+def leer_proveedores(codigos: list[str], lote: int = 100, **kw) -> Iterator[dict]:
+    for i in range(0, len(codigos), lote):
+        yield from consultar(DATASET_PROVEEDORES, f"codigo in ({_soql_lista(codigos[i:i + lote])})", "codigo", **kw)
+
+
+def leer_documentos(portafolios: list[str], lote: int = 50, **kw) -> Iterator[dict]:
+    """Documentos publicados de los procesos (por su CO1.BDOS)."""
+    for i in range(0, len(portafolios), lote):
+        yield from consultar(DATASET_DOCUMENTOS, f"proceso in ({_soql_lista(portafolios[i:i + lote])})",
+                             "proceso, id_documento", **kw)
+
+
 # ---------------------------------------------------------------------------
 # Normalización a la tabla `procesos`
 # ---------------------------------------------------------------------------
-_NO_DEFINIDO = {"", "no definido", "no definida", "unspecified", "sin adjudicar", "no adjudicado", "n/a"}
+_NO_DEFINIDO = {"", "no definido", "no definida", "unspecified", "sin adjudicar", "no adjudicado", "n/a",
+                "no provisto", "no aplica"}
 
 
 def _txt(v: Any) -> str | None:
@@ -165,6 +196,7 @@ def normalizar_secop_ii(f: dict) -> dict:
         "clave": f"secop2:{f.get('id_del_proceso')}",
         "fuente": "secop2",
         "id_proceso": f.get("id_del_proceso"),
+        "id_portafolio": _txt(f.get("id_del_portafolio")),
         "referencia": _txt(f.get("referencia_del_proceso")),
         "entidad": _txt(f.get("entidad")),
         "nit_entidad": _txt(f.get("nit_entidad")),
@@ -200,6 +232,7 @@ def normalizar_secop_i(f: dict) -> dict:
         "clave": f"secop1:{f.get('uid')}",
         "fuente": "secop1",
         "id_proceso": f.get("uid"),
+        "id_portafolio": None,
         "referencia": _txt(f.get("numero_de_proceso")),
         "entidad": _txt(f.get("nombre_entidad")),
         "nit_entidad": _txt(f.get("nit_de_la_entidad")),
@@ -224,4 +257,73 @@ def normalizar_secop_i(f: dict) -> dict:
         "adjudicado": False,
         "proveedor_adjudicado": None,
         "valor_adjudicado": None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Normalización de contratos, proveedores y documentos (SECOP II)
+# ---------------------------------------------------------------------------
+def _si(v: Any) -> bool | None:
+    s = _txt(v)
+    return None if s is None else s.lower() in ("si", "sí")
+
+
+def normalizar_contrato(f: dict) -> dict:
+    objeto = _txt(f.get("objeto_del_contrato")) or _txt(f.get("descripcion_del_proceso"))
+    return {
+        "fuente": "secop2",
+        "id_contrato": f.get("id_contrato"),
+        "id_portafolio": _txt(f.get("proceso_de_compra")),
+        "proveedor_codigo": _txt(f.get("codigo_proveedor")),     # no va a la tabla: sirve para enlazar
+        "proveedor_nombre": _txt(f.get("proveedor_adjudicado")),
+        "proveedor_documento": _txt(f.get("documento_proveedor")),
+        "entidad": _txt(f.get("nombre_entidad")),
+        "nit_entidad": _txt(f.get("nit_entidad")),
+        "departamento": _txt(f.get("departamento")),
+        "ciudad": _txt(f.get("ciudad")),
+        "objeto": objeto,
+        "descripcion": _txt(f.get("descripcion_del_proceso")),
+        "modalidad": _txt(f.get("modalidad_de_contratacion")),
+        "tipo_contrato": _txt(f.get("tipo_de_contrato")),
+        "estado": _txt(f.get("estado_contrato")),
+        "valor": _num(f.get("valor_del_contrato")),
+        "fecha_firma": _fecha(f.get("fecha_de_firma")),
+        "fecha_inicio": _fecha(f.get("fecha_de_inicio_del_contrato")),
+        "fecha_fin": _fecha(f.get("fecha_de_fin_del_contrato")),
+        "unspsc_principal": unspsc(f.get("codigo_de_categoria_principal")),
+        "url": _txt(f.get("urlproceso")),
+    }
+
+
+def normalizar_proveedor(f: dict) -> dict:
+    return {
+        "fuente": "secop2",
+        "codigo": f.get("codigo"),
+        "documento": _txt(f.get("nit")),
+        "nombre": _txt(f.get("nombre")),
+        "tipo_empresa": _txt(f.get("tipo_empresa")),
+        "es_pyme": _si(f.get("espyme")),
+        "correo": _txt(f.get("correo")),
+        "telefono": _txt(f.get("telefono")),
+        "direccion": _txt(f.get("direccion")),
+        "municipio": _txt(f.get("municipio")),
+        "departamento": _txt(f.get("departamento")),
+        "sitio_web": _txt(f.get("sitio_web")),
+        "representante_legal": _txt(f.get("nombre_representante_legal")),
+        "correo_representante": _txt(f.get("correo_representante_legal")),
+        "telefono_representante": _txt(f.get("telefono_representante_legal")),
+        "activo": _si(f.get("esta_activa")),
+    }
+
+
+def normalizar_documento(f: dict) -> dict:
+    return {
+        "id_portafolio": f.get("proceso"),                    # no va a la tabla: sirve para enlazar
+        "id_documento": str(f.get("id_documento")),
+        "nombre": _txt(f.get("nombre_archivo")) or str(f.get("id_documento")),
+        "tamano": _int(f.get("tamanno_archivo")) or 0,
+        "extension": _txt(f.get("extensi_n")),
+        "descripcion": _txt(f.get("descripci_n")),
+        "fecha_carga": _fecha(f.get("fecha_carga")),
+        "url": _txt(f.get("url_descarga_documento")),
     }

@@ -31,10 +31,26 @@ modalidades:
     - Enajenación de bienes con subasta
     - Subasta de prueba
 
+# PRESENTABLES: procesos abiertos a los que Tikariy se puede presentar.
 cuantia:
   minimo: 5000000        # COP
-  maximo: 3000000000     # COP
+  maximo: 70000000       # COP · tope de los presentables (antes 3.000 M; cambiado el 2026-12-03)
   # Si el proceso no trae precio (0 o vacío) no se descarta: se marca para revisar.
+
+# ADJUDICADOS: contratos ya firmados cuyo objeto es del perfil (cualquier monto).
+# El ganador es un posible cliente: necesita comprar lo que el contrato exige entregar.
+adjudicados:
+  dias_historico: 180    # ventana de firma que se mantiene al día
+  margen_dias: 7         # cada corrida relee los contratos actualizados en los últimos N días
+  # Tipos de contrato que se consultan (los demás son casi todos servicios personales u obra).
+  tipos_contrato:
+    - Compraventa
+    - Suministros
+    - Decreto 092 de 2017
+    - Otro
+    - Venta muebles
+    - Comodato
+    - Arrendamiento de muebles
 
 regiones:
   prioritarias:

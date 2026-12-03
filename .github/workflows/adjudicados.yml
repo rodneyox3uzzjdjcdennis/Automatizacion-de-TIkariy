@@ -1,0 +1,54 @@
+name: Adjudicados
+
+# Una vez al día: contratos firmados del perfil y datos de contacto de quien los ganó.
+# Datos abiertos publica los contratos con ~3 días de rezago, así que no hace falta más seguido.
+on:
+  schedule:
+    # 10:00 UTC = 5:00 a. m. en Colombia
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Releer los contratos firmados en los últimos N días (vacío = incremental; 180 = carga inicial)"
+        required: false
+        default: ""
+
+concurrency:
+  group: adjudicados
+  cancel-in-progress: false
+
+jobs:
+  adjudicados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Cargar contratos adjudicados
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+          DIAS: ${{ github.event.inputs.dias }}
+        run: |
+          if [ -n "$DIAS" ]; then
+            python -m radar.adjudicados --dias "$DIAS"
+          else
+            python -m radar.adjudicados
+          fi
+
+      - name: Guardar CSV
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adjudicados-${{ github.run_number }}
+          path: salida/adjudicados_*.csv
+          retention-days: 14
+          if-no-files-found: ignore
