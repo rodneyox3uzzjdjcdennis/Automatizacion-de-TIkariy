@@ -1,0 +1,115 @@
+# Familias UNSPSC (4 dígitos) o clases (6 dígitos, cuando la familia es demasiado amplia) que cubre cada línea del catálogo de Tikariy (productos/catalogo.json).
+# Las usa el cotejo automático (radar/cotejo.py): un código UNSPSC de un proceso cuenta como "lo tenemos"
+# si su familia está aquí, o si coincide exacto (8 dígitos) con el código de una ficha del Anexo 1 del MEN.
+# Nombres verificados contra config/unspsc_clases.json (clasificador de SECOP I) el 2026-12-04.
+#
+# Cada regla: catalogo (igual al campo `catalogo` de la ficha) y, opcionalmente, segmento o categoria
+# (texto que debe aparecer, sin tildes ni mayúsculas). Una ficha toma las familias de todas las reglas que cumpla.
+
+lineas:
+  - catalogo: "ICBF · Aseo"
+    # Solo lo que hay en el catálogo (canecas, baldes con escurridor, papeleras). No detergentes, escobas ni trapos.
+    familias:
+      "471215": Carritos y accesorios para limpieza
+      "471217": Envases y accesorios para residuos
+      "471218": Equipo de limpieza
+
+  - catalogo: "ICBF · Cocina"
+    familias:
+      "5215": Utensilios de cocina domésticos
+      "4810": Equipos de servicios de alimentación para instituciones
+      "5212": Ropa de cama, mantelerías, paños de cocina y toallas
+
+  - catalogo: "ICBF · Mobiliario"
+    familias:
+      "5610": Muebles de alojamiento
+      "5612": Mobiliario institucional, escolar y educativo y accesorios
+      "561121": Asientos (sillas)
+
+  - catalogo: "ICBF · Material Pedagógico"
+    familias:
+      "6010": Materiales didácticos profesionales y de desarrollo
+      "6011": Decoraciones y suministros del aula
+      "6012": Equipo, accesorios y suministros de arte y manualidades
+      "6013": Instrumentos musicales, piezas y accesorios
+      "6014": Juguetes y juegos
+      "492415": Equipo de parques infantiles (clase; la familia 4924 incluye piscinas y spa)
+
+  - catalogo: "ICBF · Equipos De Apoyo"
+    familias:
+      "5216": Electrónica de consumo
+      "4511": Equipos de audio y video para presentación
+      "5214": Aparatos electrodomésticos
+
+  - catalogo: "ICBF · Elementos Para La Atención De Emergencia"
+    familias:
+      "4619": Protección contra incendios
+      "4217": Productos para los servicios médicos de urgencias y campo
+
+  - catalogo: "ICBF · Apoyo Administrativo"
+    familias:
+      "4321": Equipo informático y accesorios
+
+  - catalogo: "ICBF · Libros primera infancia"
+    familias:
+      "5510": Medios impresos
+      "6010": Materiales didácticos (601023 Libros de lectura y recursos)
+
+  - catalogo: "ICBF · Kits HCB FAMI BienVenir"
+    familias:
+      "5212": Ropa de cama, mantelerías, paños de cocina y toallas
+      "5310": Ropa
+      "5313": Artículos de tocador y cuidado personal
+      "6012": Equipo, accesorios y suministros de arte y manualidades
+      "6014": Juguetes y juegos
+  - catalogo: "ICBF · Kits HCB FAMI BienVenir"
+    categoria: "libros"
+    familias:
+      "5510": Medios impresos
+
+  - catalogo: "MEN · Manual de Dotaciones 2015"
+    familias:
+      "5610": Muebles de alojamiento
+      "5612": Mobiliario institucional, escolar y educativo y accesorios
+      "561121": Asientos (sillas)
+  - catalogo: "MEN · Manual de Dotaciones 2015"
+    categoria: "comedor"
+    familias:
+      "4810": Equipos de servicios de alimentación para instituciones
+
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "papeleria"
+    # Papelería escolar y de arte (acuarelas, lápices, colores, block). No carpetas, archivo ni papel higiénico.
+    familias:
+      "441216": Suministros de escritorio
+      "441217": Instrumentos de escritura
+      "441218": Medios de corrección
+      "141115": Papel de imprenta y papel de escribir
+      "141116": Papel fantasía
+      "6012": Equipo, accesorios y suministros de arte y manualidades
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "instrumentos musicales"
+    familias:
+      "6013": Instrumentos musicales, piezas y accesorios
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "deportivos"
+    familias:
+      "4916": Equipos deportivos para campos y canchas
+      "4917": Equipos de gimnasia y boxeo
+      "4920": Equipo para entrenamiento físico
+      "4921": Otros deportes
+      "4922": Equipo y accesorios para deportes
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "juegos"
+    familias:
+      "6014": Juguetes y juegos
+      "6010": Materiales didácticos profesionales y de desarrollo
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "tecnologia"
+    familias:
+      "4511": Equipos de audio y video para presentación
+      "5216": Electrónica de consumo
+  - catalogo: "MEN · Fichas técnicas básica y media"
+    segmento: "formacion integral"
+    familias:
+      "6010": Materiales didácticos profesionales y de desarrollo

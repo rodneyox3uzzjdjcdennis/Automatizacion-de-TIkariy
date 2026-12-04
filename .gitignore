@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 .env
 salida/
+
+# PDF originales del catálogo (pesados); en el repo van catalogo.json y catalogo_indice.csv
+productos/*.pdf

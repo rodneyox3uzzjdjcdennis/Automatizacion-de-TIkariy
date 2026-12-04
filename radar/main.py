@@ -147,6 +147,7 @@ def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
     except Exception as e:  # sin documentos el boletín igual sirve
         log.exception("No se pudieron actualizar los documentos")
         stats["documentos"] = f"error: {str(e)[:200]}"
+    stats["cotejo"] = cotejar(db)
     # Limpieza: procesos que dejaron de ser relevantes o cerraron hace más de 30 días, corridas viejas.
     try:
         stats["limpieza"] = db.rpc("limpiar_datos_viejos")
@@ -154,6 +155,17 @@ def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
         log.exception("No se pudo limpiar la base")
         stats["limpieza"] = f"error: {str(e)[:200]}"
     return stats
+
+
+def cotejar(db) -> dict | str:
+    """Cruza cada proceso de la bandeja con el catálogo de Tikariy (tabla cotejos). Solo calcula los nuevos
+    o los que se cotejaron con otra versión del catálogo; si falla, la corrida sigue."""
+    try:
+        from radar import cotejo
+        return cotejo.actualizar(db)
+    except Exception as e:
+        log.exception("No se pudo cotejar contra el catálogo")
+        return f"error: {str(e)[:200]}"
 
 
 def escribir_csv(procesos: list[dict], analisis: list[dict], carpeta: Path) -> Path:
@@ -267,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             utiles_p, utiles_a = solo_utiles(procesos, analisis, db.claves_existentes())
             stats["guardados"] = len(utiles_p)
             stats["omitidos_db"] = guardar(db, utiles_p, utiles_a)
+            stats["cotejo"] = cotejar(db)
             db.cerrar_corrida(corrida, "ok", stats)
 
         ruta = escribir_csv(procesos, analisis, Path(args.salida))

@@ -122,6 +122,37 @@ Para verlo sin enviarlo: `python -m radar.boletin --vista-previa salida/boletin.
 
 `fuente` ya no está limitada a `secop1`/`secop2`, para poder sumar otros portales (por ejemplo, Fiduprevisora).
 
+## Catálogo de productos y cotejo con un proceso
+
+Los PDF de `productos/` (fichas técnicas ICBF, MEN, kits FAMI, libros) se leen **una sola vez** y quedan en:
+- `productos/catalogo.json`: todas las fichas con nombre, elemento análogo, categoría, clasificación, UNSPSC, descripción, especificaciones, requerimientos, vida útil, página y texto completo.
+- `productos/catalogo_indice.csv`: una línea por producto, sin texto largo, para mirar o buscar rápido.
+- Tabla `productos` en Supabase (migración `20261205000000_productos.sql`), con la función `buscar_productos('texto')`.
+
+```bash
+python -m radar.productos --extraer   # se corre de nuevo solo si cambian o se agregan PDF en productos/
+python -m radar.productos --cargar    # sube el catálogo a Supabase (borra las fichas que ya no estén)
+```
+Un PDF que no es catálogo (p. ej. el pliego de Buenaventura) queda listado en `documentos_sin_catalogo`. Los archivos repetidos se omiten.
+
+Extraer necesita `pip install pymupdf` (solo en el computador; el bot en Actions no lo usa).
+
+### Cotejo automático: qué pide cada proceso contra lo que tenemos
+El bot lo hace solo, sin IA, después de cada lectura (cada 3 h) y en la revalidación diaria antes del boletín. Guarda el resultado en la tabla **`cotejos`** y en la vista **`v_presentables_cotejo`** (base del dashboard). Solo recalcula los procesos nuevos o los que se cotejaron con otra versión del catálogo.
+
+- **Qué es "lo que piden"**: cada código UNSPSC del proceso (SECOP II trae el principal y los adicionales; SECOP I, la clase). El nombre de cada código sale de `config/unspsc_clases.json`, que se arma con `python -m radar.unspsc --actualizar`. Además se mira qué líneas y productos del catálogo nombra el objeto ("menaje", "colchonetas", "mobiliario escolar").
+- **Qué es "lo que tenemos"**: cada ficha del catálogo cae en familias UNSPSC según `config/catalogo_unspsc.yaml`, editable si Tikariy suma o quita líneas. También cuenta si el código coincide exacto con una ficha del Anexo 1 del MEN.
+- **Resultado por proceso**: cada código como LO TENEMOS / NO LO MANEJAMOS con las fichas que mejor encajan, cobertura (códigos que tenemos ÷ pedidos), veredicto **alto** (≥ 60 %), **parcial**, **bajo** o **sin_datos**, una línea de resumen ("Tenemos 4 de 15 categorías: Muebles…; no manejamos: Harina…") y las fichas sugeridas para la oferta.
+- ⚠️ Es un cruce **por categoría**: el detalle por ítem y especificación está en el anexo técnico, que SECOP no deja descargar de forma automática (403).
+
+```bash
+python -m radar.cotejo CO1.REQ.123                        # ver el cotejo automático de un proceso
+python -m radar.cotejo --todos [--forzar]                 # cotejar toda la bandeja y guardar (lo que hace el bot)
+python -m radar.cotejo CO1.REQ.123 -r anexo.pdf --guardar # detalle con el anexo bajado a mano (pdf, xlsx, csv o txt)
+python -m radar.cotejo -b "silla infantil apilable"       # buscar en el catálogo
+```
+Con el anexo, cada ítem sale como **LO TENEMOS** (puntaje ≥ 0,70), **PARECIDO** (≥ 0,45; revisar especificaciones contra la ficha indicada) o **NO LO MANEJAMOS**. Con `--guardar` reemplaza el cotejo automático de ese proceso (`fuente_cotejo = 'anexo'`) y el bot ya no lo sobrescribe.
+
 ## Siguiente fase
 1. Análisis con IA de los relevantes: resumen, línea de Tikariy, riesgos y decisión AVANZAR / REVISAR / DESCARTAR (columnas ya creadas en `analisis`).
 2. Dashboard (Next.js + Supabase Auth) sobre `v_bandeja` y `seguimiento`.
