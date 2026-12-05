@@ -3,7 +3,7 @@ import io
 import unittest
 from datetime import datetime, timezone
 
-from radar.boletin import ALTO_TARJETA, _docs, _encaja, _suavizar, _valor_corto, armar, consultar, consultar_adjudicados, debe_alertar, horas_desde, ya_salio_hoy
+from radar.boletin import ALTO_TARJETA, ordenar_adjudicados, ordenar_presentables, _docs, _encaja, _suavizar, _valor_corto, armar, consultar, consultar_adjudicados, debe_alertar, horas_desde, ya_salio_hoy
 
 AHORA = datetime(2026, 12, 1, 9, 0)
 
@@ -207,6 +207,64 @@ class TestBoletin(unittest.TestCase):
         _, html, _, _, _ = armar([proc(1, cierre=None)], [], 3, AHORA)
         self.assertIn("Cierre: ver en SECOP", html)
 
+
+def fichas(*nombres):
+    return [{"nombre": n} for n in nombres]
+
+
+class TestCatalogoEnBoletin(unittest.TestCase):
+    """Cada tarjeta dice si Tikariy maneja lo pedido y qué fichas ofrecer (tablas cotejos / cotejos_contratos)."""
+
+    def test_orden_desempata_por_veredicto(self):
+        a = dict(proc(1, cierre="2026-12-02T10:00:00"), veredicto="bajo")
+        b = dict(proc(2, cierre="2026-12-05T10:00:00"), veredicto="alto")
+        c = dict(proc(3, nivel="media", cierre="2026-12-02T10:00:00"), veredicto="alto")
+        d = dict(proc(4, cierre="2026-12-01T12:00:00"))                      # sin cotejo: al final de su prioridad
+        self.assertEqual([p["id"] for p in ordenar_presentables([a, b, c, d], [])], [2, 1, 4, 3])
+        adj = [{"id": 1, "nivel": "alta", "valor": 900, "veredicto": "bajo"},
+               {"id": 2, "nivel": "alta", "valor": 100, "veredicto": "alto"},
+               {"id": 3, "nivel": "alta", "valor": 500, "veredicto": "parcial"}]
+        self.assertEqual([c["id"] for c in ordenar_adjudicados(adj)], [2, 3, 1])
+
+    def test_chip_y_fichas_sin_repetir(self):
+        p = dict(proc(1), veredicto="alto", items_total=2, items_tenemos=2,
+                 items_cotejo=[{"productos": fichas("OLLA # 20 EN ALUMINIO", "OLLA # 24 EN ALUMINIO")},
+                               {"productos": fichas("PAPELERA ADMINISTRATIVA", "PAPELERA ADMINISTRATIVA")}],
+                 productos_cotejo=fichas("Papelera Administrativa", "CALDERO"))
+        _, html, texto, tabla, _ = armar([p], [], 3, AHORA)
+        self.assertIn("Lo tenemos · 2 de 2", html)
+        self.assertIn("Olla # 20 en aluminio, Papelera administrativa, Olla # 24 en aluminio", html)
+        self.assertEqual(html.count("apelera"), 1)
+        self.assertIn("Catálogo: Lo tenemos · 2 de 2", texto)
+        self.assertIn("los tenemos en catálogo", html)
+        filas = list(csv.reader(io.StringIO(tabla), delimiter=";"))
+        self.assertEqual(filas[1][filas[0].index("Catálogo")], "Lo tenemos · 2 de 2")
+
+    def test_fuera_de_catalogo_sin_fichas(self):
+        p = dict(proc(1), veredicto="bajo", items_total=1, items_tenemos=0,
+                 productos_cotejo=fichas("PAPELERA ADMINISTRATIVA"))
+        _, html, _, _, _ = armar([p], [], 3, AHORA)
+        self.assertIn("Fuera de catálogo", html)
+        self.assertNotIn("Del catálogo:", html)
+
+    def test_adjudicado_y_sin_cotejo(self):
+        adj = {"id": 1, "proveedor": "GRUPO SAS", "objeto": "MENAJE", "nivel": "alta", "valor": 1,
+               "veredicto": "alto", "items_cotejo": [{"productos": fichas("CALDERO")}]}
+        _, html, _, _, tabla_a = armar([proc(2)], [], 3, AHORA, adjudicados=[adj])
+        self.assertIn("Le vendemos esto", html)
+        self.assertIn("Caldero", html)
+        self.assertNotIn("Lo tenemos", html)            # el presentable sin cotejo sale como antes, sin chip
+        self.assertIn("Le vendemos esto", tabla_a)
+
+    def test_adjudicados_sin_migracion(self):
+        class DBVieja(DBFalsa):
+            def leer(self, tabla, params):
+                if "veredicto" in params["select"]:
+                    raise RuntimeError("Supabase 400: column v_adjudicados.veredicto does not exist")
+                return super().leer(tabla, params)
+        db = DBVieja([], [])
+        db.respuestas = [[{"id": 1}]]
+        self.assertEqual(consultar_adjudicados(db, ["alta"]), [{"id": 1}])
 
 
 class TestUnaVezAlDia(unittest.TestCase):

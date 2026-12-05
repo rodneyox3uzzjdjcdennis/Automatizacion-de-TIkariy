@@ -326,6 +326,43 @@ class TestCotejoAutomatico(unittest.TestCase):
                                            set(cotejo.fichas("suministro de menaje para restaurantes escolares")))
         self.assertEqual(prods[cocina[0][1]]["nombre"], "OLLA # 20 EN ALUMINIO")
 
+    def test_actualizar_contratos(self):
+        """Los adjudicados se cotejan con su objeto y su único código, y van a cotejos_contratos."""
+        from unittest import mock
+
+        class DB:
+            def __init__(self):
+                self.guardado = None
+
+            def leer(self, tabla, params):
+                if tabla == "contratos" and params["select"] == "id":
+                    self.filtro = params
+                    return [{"id": 7}, {"id": 8}]
+                if tabla == "cotejos_contratos":
+                    return [{"contrato_id": 8, "fuente_cotejo": "automatico", "catalogo_version": "v1"}]
+                return [{"id": 7, "objeto": "SUMINISTRO DE COLCHONETAS", "descripcion": None,
+                         "unspsc_principal": "56101500"}]
+
+            def upsert(self, tabla, filas, clave):
+                self.guardado = (tabla, filas, clave)
+
+        db = DB()
+        with mock.patch.object(cotejo, "cargar_catalogo", mini_catalogo),                 mock.patch.object(cotejo, "huella_catalogo", lambda: "v1"):
+            r = cotejo.actualizar(db, tabla="contratos")
+        self.assertEqual(db.filtro["nivel"], "in.(alta,media)")
+        tabla, filas, clave = db.guardado
+        self.assertEqual((tabla, clave), ("cotejos_contratos", "contrato_id"))
+        self.assertEqual([f["contrato_id"] for f in filas], [7])          # el 8 ya estaba con este catálogo
+        self.assertNotIn("proceso_id", filas[0])
+        self.assertEqual(r["sin_cambios"], 1)
+
+    def test_fichas_para_tarjeta(self):
+        c = {"items": [{"productos": [{"nombre": "OLLA"}, {"nombre": "CALDERO"}]},
+                       {"productos": [{"nombre": "Silla"}]}],
+             "productos": [{"nombre": "olla"}, {"nombre": "MESA"}]}
+        self.assertEqual(cotejo.fichas_para_tarjeta(c), ["OLLA", "Silla", "CALDERO"])
+        self.assertEqual(cotejo.fichas_para_tarjeta({"items": [], "productos": []}), [])
+
     def test_mapa_real_cubre_todo_el_catalogo(self):
         """Cada ficha del catálogo real debe quedar al menos en una familia UNSPSC (si no, nunca se cotejaría)."""
         if not productos.CATALOGO.exists():

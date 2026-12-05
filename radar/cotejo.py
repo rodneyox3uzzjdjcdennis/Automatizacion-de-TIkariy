@@ -518,32 +518,73 @@ def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]]) -> 
     }
 
 
-def actualizar(db, ids: list[int] | None = None, forzar: bool = False) -> dict:
-    """Coteja los procesos de la bandeja (o los `ids` dados) y guarda el resultado en `cotejos`.
-    No toca los cotejos hechos con el anexo técnico (fuente_cotejo = 'anexo'). Sin `forzar`, solo recalcula
-    los que no tienen cotejo o se calcularon con otra versión del catálogo."""
+def fichas_para_tarjeta(cotejo: dict, maximo: int = 3) -> list[str]:
+    """Nombres de las fichas a mostrar en una tarjeta del boletín: primero lo representativo de cada categoría
+    pedida (items[].productos, ya ordenado por ordenar_candidatos), luego las sugeridas por el objeto.
+    Sin repetidos: varias fichas del catálogo comparten nombre ("Papelera Administrativa")."""
+    nombres: list[str] = []
+    vistos: set[str] = set()
+    grupos = [it.get("productos") or [] for it in cotejo.get("items") or []] + [cotejo.get("productos") or []]
+    # una ficha por categoría en la primera vuelta, para que un proceso de 3 categorías muestre las 3
+    for ronda in range(max((len(g) for g in grupos), default=0)):
+        for g in grupos:
+            if ronda < len(g):
+                nombre = " ".join(str(g[ronda].get("nombre") or "").split())
+                clave = normalizar(nombre)
+                if nombre and clave not in vistos:
+                    vistos.add(clave)
+                    nombres.append(nombre)
+                    if len(nombres) == maximo:
+                        return nombres
+    return nombres
+
+
+# Qué se coteja: procesos de la bandeja (→ cotejos) o contratos adjudicados del perfil (→ cotejos_contratos).
+FUENTES = {
+    "procesos": {"destino": "cotejos", "clave": "proceso_id",
+                 "columnas": "id,id_proceso,nombre,descripcion,unspsc_principal,unspsc_adicionales"},
+    "contratos": {"destino": "cotejos_contratos", "clave": "contrato_id",
+                  "columnas": "id,objeto,descripcion,unspsc_principal"},
+}
+
+
+def ids_a_cotejar(db, tabla: str) -> list[int]:
+    if tabla == "procesos":
+        return [r["id"] for r in db.leer("v_bandeja", {"select": "id"})]
+    return [r["id"] for r in db.leer("contratos", {"select": "id", "nivel": "in.(alta,media)"})]
+
+
+def actualizar(db, ids: list[int] | None = None, forzar: bool = False, tabla: str = "procesos") -> dict:
+    """Coteja los procesos de la bandeja (o los contratos alta/media con `tabla="contratos"`, o los `ids` dados)
+    y guarda el resultado en `cotejos` (o `cotejos_contratos`). No toca los cotejos hechos con el anexo técnico
+    (fuente_cotejo = 'anexo'). Sin `forzar`, solo recalcula los que no tienen cotejo o se calcularon con otra
+    versión del catálogo."""
+    conf = FUENTES[tabla]
+    destino, clave = conf["destino"], conf["clave"]
     productos = cargar_catalogo()
     indice = Indice.construir(productos)
     familias = familias_por_producto(productos)
     version = huella_catalogo()
     if ids is None:
-        ids = [r["id"] for r in db.leer("v_bandeja", {"select": "id"})]
+        ids = ids_a_cotejar(db, tabla)
     previos = {}
     for k in range(0, len(ids), 200):
         lote = ",".join(map(str, ids[k:k + 200]))
-        for r in db.leer("cotejos", {"select": "proceso_id,fuente_cotejo,catalogo_version", "proceso_id": f"in.({lote})"}):
-            previos[r["proceso_id"]] = r
+        for r in db.leer(destino, {"select": f"{clave},fuente_cotejo,catalogo_version", clave: f"in.({lote})"}):
+            previos[r[clave]] = r
     pendientes = [i for i in ids if not (previos.get(i, {}).get("fuente_cotejo") == "anexo"
                                          or (not forzar and previos.get(i, {}).get("catalogo_version") == version))]
     filas = []
     for k in range(0, len(pendientes), 200):
         lote = ",".join(map(str, pendientes[k:k + 200]))
-        for p in db.leer("procesos", {"select": "id,id_proceso,nombre,descripcion,unspsc_principal,unspsc_adicionales",
-                                      "id": f"in.({lote})"}):
-            filas.append({**cotejar_proceso(p, indice, familias), "catalogo_version": version,
-                          "actualizado": datetime.now(timezone.utc).isoformat()})
+        for p in db.leer(tabla, {"select": conf["columnas"], "id": f"in.({lote})"}):
+            if tabla == "contratos":  # el objeto del contrato hace las veces del nombre del proceso
+                p = {**p, "nombre": p.get("objeto")}
+            r = cotejar_proceso(p, indice, familias)
+            r[clave] = r.pop("proceso_id")
+            filas.append({**r, "catalogo_version": version, "actualizado": datetime.now(timezone.utc).isoformat()})
     if filas:
-        db.upsert("cotejos", filas, "proceso_id")
+        db.upsert(destino, filas, clave)
     c = Counter(f["veredicto"] for f in filas)
     return {"cotejados": len(filas), "sin_cambios": len(ids) - len(pendientes), **dict(c)}
 
@@ -600,6 +641,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--guardar", action="store_true", help="Guardar el resultado en la tabla cotejos")
     ap.add_argument("--todos", action="store_true", help="Cotejar toda la bandeja y guardar (lo que hace el bot)")
     ap.add_argument("--forzar", action="store_true", help="Con --todos: recalcular aunque el catálogo no haya cambiado")
+    ap.add_argument("--adjudicados", action="store_true",
+                    help="Con --todos: cotejar los contratos adjudicados (alta/media) en vez de la bandeja")
     ap.add_argument("--buscar", "-b", help="Buscar un texto en el catálogo y mostrar los 5 más parecidos")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -616,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from radar.supabase_db import Supabase
     if args.todos:
-        print(actualizar(Supabase(), forzar=args.forzar))
+        print(actualizar(Supabase(), forzar=args.forzar, tabla="contratos" if args.adjudicados else "procesos"))
         return 0
 
     proceso = None

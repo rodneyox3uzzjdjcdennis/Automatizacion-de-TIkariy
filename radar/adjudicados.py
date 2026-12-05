@@ -95,6 +95,17 @@ def escribir_csv(contratos: list[dict], carpeta: Path) -> Path:
     return ruta
 
 
+def cotejar(db) -> dict | str:
+    """Cruza los contratos alta/media con el catálogo de Tikariy (tabla cotejos_contratos): qué se le puede
+    vender a cada ganador. Solo calcula los nuevos; si falla, la corrida sigue."""
+    try:
+        from radar import cotejo
+        return cotejo.actualizar(db, tabla="contratos")
+    except Exception as e:
+        log.exception("No se pudo cotejar los contratos contra el catálogo")
+        return f"error: {str(e)[:200]}"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Contratos adjudicados del perfil Tikariy")
     ap.add_argument("--dias", type=int, help="Releer los contratos firmados en los últimos N días")
@@ -139,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Contratos: %s leídos, %s del perfil", len(leidos), len(relevantes))
         if db:
             stats.update(guardar(db, relevantes))
+            stats["cotejo"] = cotejar(db)
             db.cerrar_corrida(corrida, "ok", stats)
         ruta = escribir_csv(relevantes, Path(args.salida))
         if os.getenv("GITHUB_STEP_SUMMARY"):

@@ -38,7 +38,9 @@ CAMPOS = ("id,fuente,id_proceso,nivel,puntaje,entidad,departamento,ciudad,nombre
           "fecha_publicacion,fecha_cierre,url,motivo,primera_vez_visto,notificado,documentos,documentos_por_tipo")
 CAMPOS_ADJ = ("id,proveedor,documento_proveedor,tipo_empresa,es_pyme,correo,telefono,entidad,departamento,ciudad,"
               "objeto,modalidad,valor,fecha_firma,fecha_fin,url,nivel,puntaje,motivo,notificado")
-ALTO_TARJETA = 250        # px: cada presentable y el adjudicado de al lado comparten esta altura
+# Cotejo contra el catálogo (v_presentables_cotejo / v_adjudicados con cotejos_contratos)
+CAMPOS_COTEJO = ",veredicto,cobertura,items_total,items_tenemos,items_cotejo,productos_cotejo"
+ALTO_TARJETA = 285        # px: cada presentable y el adjudicado de al lado comparten esta altura
 COLOR = {"alta": "#1a7f37", "media": "#9a6700", "baja": "#57606a"}
 HORAS_ALERTA = 6          # sin una corrida exitosa en este tiempo → alerta
 REPETIR_ALERTA = 12       # mientras siga caído, recordar cada tantas horas
@@ -52,9 +54,10 @@ def consultar(db, dias_urgente: int, niveles: list[str], ahora: datetime,
     params = {"select": CAMPOS, "nivel": filtro_nivel, "order": "puntaje.desc,fecha_cierre.asc"}
     if solo_nuevos:
         params["notificado"] = "is.null"
-    nuevos = db.leer("v_presentables", params)
-    pronto = db.leer("v_presentables", {
-        "select": CAMPOS, "nivel": filtro_nivel,
+    params["select"] += CAMPOS_COTEJO
+    nuevos = db.leer("v_presentables_cotejo", params)
+    pronto = db.leer("v_presentables_cotejo", {
+        "select": CAMPOS + CAMPOS_COTEJO, "nivel": filtro_nivel,
         "and": f"(fecha_cierre.gte.{ahora.isoformat(timespec='seconds')},"
                f"fecha_cierre.lte.{(ahora + timedelta(days=dias_urgente)).isoformat(timespec='seconds')})",
         "order": "fecha_cierre.asc,puntaje.desc"})   # el más urgente primero
@@ -70,7 +73,11 @@ def consultar_adjudicados(db, niveles: list[str], firmados_desde: datetime | Non
         params["fecha_firma"] = f"gte.{firmados_desde.isoformat(timespec='seconds')}"
     else:
         params["notificado"] = "is.null"
-    return db.leer("v_adjudicados", params)
+    try:
+        return db.leer("v_adjudicados", {**params, "select": CAMPOS_ADJ + CAMPOS_COTEJO})
+    except RuntimeError:  # base sin la migración del cotejo de contratos: el boletín sale igual, sin el chip
+        log.warning("v_adjudicados todavía no trae el cotejo: los adjudicados salen sin catálogo")
+        return db.leer("v_adjudicados", params)
 
 
 def horas_desde(ultima: dict | None, ahora_utc: datetime) -> float | None:
@@ -220,10 +227,14 @@ def _chip_prioridad(nivel: str | None) -> str:
     return _chip(f"<b>{texto}</b>", fondo, color)
 
 
-def _tarjeta(color: str, monto: str, prioridad: str, titulo: str, resumen: list[str], pie: str) -> str:
-    """Monto grande y prioridad arriba, título, resumen en frases cortas y un pie (etiquetas o contacto)."""
+def _tarjeta(color: str, monto: str, prioridad: str, titulo: str, resumen: list[str], pie: str,
+             catalogo: str = "") -> str:
+    """Monto grande y prioridad arriba, título, resumen en frases cortas, lo que hay en el catálogo
+    y un pie (etiquetas o contacto)."""
     frases = "".join(f'<div style="font-size:12px;color:#374151;margin-top:3px;line-height:1.45">{f}</div>'
                      for f in resumen if f)
+    if catalogo:
+        frases += f'<div style="margin-top:8px;padding-top:7px;border-top:1px solid #f3f4f6">{catalogo}</div>'
     return (f'<table width="100%" height="100%" cellpadding="0" cellspacing="0" style="height:100%;'
             f'border-collapse:separate;border:1px solid #e5e7eb;border-left:4px solid {color};border-radius:8px">'
             f'<tr><td valign="top" style="padding:11px 12px">'
@@ -233,6 +244,43 @@ def _tarjeta(color: str, monto: str, prioridad: str, titulo: str, resumen: list[
             f'<div style="font-size:14px;line-height:1.35;font-weight:600;margin:6px 0 4px">{titulo}</div>'
             f'{frases}<div style="margin-top:8px;font-size:12px;word-break:break-word">{pie}</div>'
             f'</td></tr></table>')
+
+
+VEREDICTO = {"alto": ("#dcfce7", "#166534"), "parcial": ("#fef3c7", "#92400e"), "bajo": ("#f3f4f6", "#4b5563")}
+ORDEN_VEREDICTO = {"alto": 0, "parcial": 1, "bajo": 2}
+
+
+def _veredicto_texto(f: dict, adjudicado: bool = False) -> str:
+    """'Lo tenemos · 2 de 2' / 'Parcial · 1 de 3' / 'Fuera de catálogo' ('' si no hay cotejo)."""
+    v = f.get("veredicto")
+    if v not in VEREDICTO:
+        return ""
+    if v == "bajo":
+        return "Fuera de catálogo"
+    if adjudicado:
+        return "Le vendemos esto" if v == "alto" else "Le vendemos parte"
+    conteo = f" · {f['items_tenemos']} de {f['items_total']}" if f.get("items_total") else ""
+    return ("Lo tenemos" if v == "alto" else "Parcial") + conteo
+
+
+def _fichas(f: dict) -> list[str]:
+    from radar.cotejo import fichas_para_tarjeta
+    return [_suavizar(n) for n in fichas_para_tarjeta({"items": f.get("items_cotejo") or [],
+                                                       "productos": f.get("productos_cotejo") or []})]
+
+
+def _bloque_catalogo(f: dict, adjudicado: bool = False) -> str:
+    """Chip del veredicto del cotejo y, si hay algo que ofrecer, las 3 fichas del catálogo que mejor encajan."""
+    texto = _veredicto_texto(f, adjudicado)
+    if not texto:
+        return ""
+    fondo, color = VEREDICTO[f["veredicto"]]
+    html = _chip(f"<b>{escape(texto)}</b>", fondo, color)
+    fichas = _fichas(f) if f["veredicto"] != "bajo" else []
+    if fichas:
+        html += (f'<div style="font-size:12px;color:#374151;line-height:1.4">'
+                 f'<span style="color:{GRIS}">Del catálogo:</span> {escape(_recortar(", ".join(fichas), 95))}</div>')
+    return html
 
 
 def _enlace(url: str | None, texto: str) -> str:
@@ -313,7 +361,7 @@ def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
     pie = _chip(texto, fondo, color) + (_chip(_docs(p), enlace=p.get("url")) if _docs(p) else "")
     return _tarjeta(COLOR.get(p.get("nivel") or "baja", GRIS), _valor_corto(p.get("precio_base")),
                     _chip_prioridad(p.get("nivel")),
-                    _enlace(p.get("url"), escape(_recortar(nombre, 85))), resumen, pie)
+                    _enlace(p.get("url"), escape(_recortar(nombre, 85))), resumen, pie, _bloque_catalogo(p))
 
 
 def _contacto(c: dict) -> str:
@@ -342,7 +390,7 @@ def _tarjeta_adjudicado(c: dict, ahora: datetime) -> str:
     return _tarjeta(COLOR.get(c.get("nivel") or "baja", GRIS), _valor_corto(c.get("valor")),
                     _chip_prioridad(c.get("nivel")),
                     _enlace(c.get("url"), escape(_recortar(_suavizar(c.get("proveedor"), titulo=True), 55))),
-                    resumen, _contacto(c))
+                    resumen, _contacto(c), _bloque_catalogo(c, adjudicado=True))
 
 
 def _tablero(presentables: list[dict], adjudicados: list[dict], maximo: int, ahora: datetime, tope_txt: str) -> str:
@@ -392,17 +440,23 @@ def _kpis(cifras: list[tuple[str, str, str]]) -> str:
 
 
 def ordenar_presentables(nuevos: list[dict], pronto: list[dict]) -> list[dict]:
-    """Una sola lista: prioridad alta primero; dentro de cada prioridad, el que cierra antes."""
+    """Una sola lista: prioridad alta primero; dentro de cada prioridad, lo que tenemos en el catálogo
+    (alto → parcial → fuera de catálogo) y luego el que cierra antes."""
     def clave(p):
-        return (ORDEN_PRIORIDAD.get(p.get("nivel") or "baja", 3), p.get("fecha_cierre") or "9999",
-                -(p.get("puntaje") or 0))
+        return (ORDEN_PRIORIDAD.get(p.get("nivel") or "baja", 3), ORDEN_VEREDICTO.get(p.get("veredicto"), 3),
+                p.get("fecha_cierre") or "9999", -(p.get("puntaje") or 0))
     return sorted(pronto + nuevos, key=clave)
 
 
 def ordenar_adjudicados(adjudicados: list[dict]) -> list[dict]:
-    """Prioridad alta primero; dentro de cada prioridad, el contrato más grande."""
+    """Prioridad alta primero; dentro de cada prioridad, lo que le podemos vender y luego el contrato más grande."""
     return sorted(adjudicados, key=lambda c: (ORDEN_PRIORIDAD.get(c.get("nivel") or "baja", 3),
+                                              ORDEN_VEREDICTO.get(c.get("veredicto"), 3),
                                               -float(c.get("valor") or 0)))
+
+
+def _cobertura(f: dict) -> str:
+    return "" if f.get("cobertura") in (None, "") else f"{float(f['cobertura']):.0%}"
 
 
 def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
@@ -410,14 +464,15 @@ def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=";", lineterminator="\r\n")
     w.writerow(["Sección", "Nivel", "Proceso", "Entidad", "Departamento", "Ciudad", "Cierre",
-                "Presupuesto", "Modalidad", "Documentos", "Enlace"])
+                "Presupuesto", "Modalidad", "Documentos", "Catálogo", "Cobertura", "Fichas sugeridas", "Enlace"])
     for seccion, filas in (("Cierra pronto", pronto), ("Nuevo", nuevos)):
         for p in filas:
             w.writerow([seccion, p.get("nivel") or "", _suavizar(p.get("nombre")),
                         _suavizar(p.get("entidad"), True), p.get("departamento") or "", p.get("ciudad") or "",
                         _cierre(p.get("fecha_cierre")),
                         "" if p.get("precio_base") in (None, "") else f"{float(p['precio_base']):.0f}",
-                        p.get("modalidad") or "", p.get("documentos") or 0, p.get("url") or ""])
+                        p.get("modalidad") or "", p.get("documentos") or 0, _veredicto_texto(p), _cobertura(p),
+                        ", ".join(_fichas(p)), p.get("url") or ""])
     return salida.getvalue()
 
 
@@ -425,13 +480,14 @@ def _csv_adjudicados(adjudicados: list[dict]) -> str:
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=";", lineterminator="\r\n")
     w.writerow(["Nivel", "Proveedor", "Documento", "Tipo", "Correo", "Teléfono", "Entidad", "Departamento",
-                "Objeto", "Valor", "Firma", "Enlace"])
+                "Objeto", "Valor", "Firma", "Catálogo", "Fichas sugeridas", "Enlace"])
     for c in adjudicados:
         w.writerow([c.get("nivel") or "", _suavizar(c.get("proveedor"), True), c.get("documento_proveedor") or "",
                     c.get("tipo_empresa") or "", c.get("correo") or "", c.get("telefono") or "",
                     _suavizar(c.get("entidad"), True), c.get("departamento") or "", _suavizar(c.get("objeto")),
                     "" if c.get("valor") in (None, "") else f"{float(c['valor']):.0f}",
-                    (c.get("fecha_firma") or "")[:10], c.get("url") or ""])
+                    (c.get("fecha_firma") or "")[:10], _veredicto_texto(c, adjudicado=True), ", ".join(_fichas(c)),
+                    c.get("url") or ""])
     return salida.getvalue()
 
 
@@ -451,6 +507,8 @@ def armar(nuevos: list[dict], pronto: list[dict], dias_urgente: int, ahora: date
         salud += ". El radar no está corriendo: revisa GitHub Actions."
     fecha = _fecha_larga(ahora)
     kpis = _kpis([(str(len(presentables)), "presentables", "#1d4ed8"),
+                  (str(sum(p.get("veredicto") == "alto" for p in presentables)), "los tenemos en catálogo",
+                   "#15803d"),
                   (str(len(pronto)), f"cierran en {dias_urgente} días o menos", "#b91c1c"),
                   (str(len(adjudicados)), "adjudicados", "#6d28d9")])
     tope_txt = f" de hasta {_valor_corto(tope)}" if tope else ""
@@ -461,7 +519,8 @@ font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-w
 {kpis}
 {_tablero(presentables, adjudicados, maximo, ahora, tope_txt)}
 <div style="font-size:12px;color:#9ca3af;margin-top:28px;line-height:1.6;border-top:1px solid #e5e7eb;padding-top:12px">
-Orden: prioridad alta primero; dentro de cada prioridad, los presentables que cierran antes y los adjudicados de mayor valor.<br>
+Orden: prioridad alta primero; dentro de cada prioridad, lo que tenemos en el catálogo y luego los presentables que cierran antes y los adjudicados de mayor valor.<br>
+Catálogo: cruce automático de los códigos UNSPSC y el objeto con las fichas de Tikariy; confirmar contra el anexo técnico.<br>
 Documentos: pliego, anexos y adendas publicados en SECOP; se descargan desde el enlace del proceso.<br>
 La lista completa va en los dos Excel adjuntos.
 <div style="color:{color_salud};margin-top:6px">{escape(salud)}</div></div>
@@ -474,6 +533,8 @@ La lista completa va en los dos Excel adjuntos.
             detalle = [_cuando_cierra(p.get("fecha_cierre"), ahora)[0], _valor_corto(p.get("precio_base")),
                        _suavizar(p.get("entidad"), True), _docs(p)]
             out.append("  " + " · ".join(filter(None, detalle)))
+            if _veredicto_texto(p):
+                out.append("  Catálogo: " + " · ".join(filter(None, [_veredicto_texto(p), ", ".join(_fichas(p))])))
             out.append(f"  {p.get('url') or ''}")
         if len(filas) > maximo:
             out.append(f"+ {len(filas) - maximo} más en el Excel de presentables")
@@ -485,6 +546,8 @@ La lista completa va en los dos Excel adjuntos.
             out.append(f"- [{(c.get('nivel') or 'baja').upper()}] {_recortar(_suavizar(c.get('proveedor'), True), 60)}"
                        f" · ganó {_valor_corto(c.get('valor'))} con {_recortar(_suavizar(c.get('entidad'), True), 40)}")
             out.append(f"  {_recortar(_suavizar(c.get('objeto')), 90)}")
+            if _veredicto_texto(c, True):
+                out.append("  Catálogo: " + " · ".join(filter(None, [_veredicto_texto(c, True), ", ".join(_fichas(c))])))
             out.append("  " + (" · ".join(filter(None, [c.get("correo"), c.get("telefono")])) or "sin datos de contacto"))
         if len(filas) > maximo:
             out.append(f"+ {len(filas) - maximo} más en el Excel de adjudicados")
