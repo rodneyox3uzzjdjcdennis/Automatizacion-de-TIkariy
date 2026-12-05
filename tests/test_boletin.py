@@ -227,34 +227,35 @@ class TestCatalogoEnBoletin(unittest.TestCase):
         self.assertEqual([c["id"] for c in ordenar_adjudicados(adj)], [2, 3, 1])
 
     def test_chip_y_fichas_sin_repetir(self):
-        p = dict(proc(1), veredicto="alto", items_total=2, items_tenemos=2,
+        p = dict(proc(1), veredicto="alto", items_total=3, items_tenemos=2, cobertura=0.667,
                  items_cotejo=[{"productos": fichas("OLLA # 20 EN ALUMINIO", "OLLA # 24 EN ALUMINIO")},
                                {"productos": fichas("PAPELERA ADMINISTRATIVA", "PAPELERA ADMINISTRATIVA")}],
                  productos_cotejo=fichas("Papelera Administrativa", "CALDERO"))
         _, html, texto, tabla, _ = armar([p], [], 3, AHORA)
-        self.assertIn("Lo tenemos · 2 de 2", html)
-        self.assertIn("Olla # 20 en aluminio, Papelera administrativa, Olla # 24 en aluminio", html)
+        self.assertIn("Le vendemos el 67% de lo que piden", html)
+        for n in ("Olla # 20 en aluminio", "Papelera administrativa", "Olla # 24 en aluminio"):
+            self.assertIn(f"· {n}</div>", html)
         self.assertEqual(html.count("apelera"), 1)
-        self.assertIn("Catálogo: Lo tenemos · 2 de 2", texto)
+        self.assertIn("Catálogo: Le vendemos el 67% de lo que piden", texto)
         self.assertIn("los tenemos en catálogo", html)
         filas = list(csv.reader(io.StringIO(tabla), delimiter=";"))
-        self.assertEqual(filas[1][filas[0].index("Catálogo")], "Lo tenemos · 2 de 2")
+        self.assertEqual(filas[1][filas[0].index("Catálogo")], "Le vendemos el 67% de lo que piden")
 
     def test_fuera_de_catalogo_sin_fichas(self):
         p = dict(proc(1), veredicto="bajo", items_total=1, items_tenemos=0,
                  productos_cotejo=fichas("PAPELERA ADMINISTRATIVA"))
         _, html, _, _, _ = armar([p], [], 3, AHORA)
         self.assertIn("Fuera de catálogo", html)
-        self.assertNotIn("Del catálogo:", html)
+        self.assertNotIn("· Papelera", html)
 
     def test_adjudicado_y_sin_cotejo(self):
         adj = {"id": 1, "proveedor": "GRUPO SAS", "objeto": "MENAJE", "nivel": "alta", "valor": 1,
-               "veredicto": "alto", "items_cotejo": [{"productos": fichas("CALDERO")}]}
+               "veredicto": "alto", "cobertura": 1, "items_cotejo": [{"productos": fichas("CALDERO")}]}
         _, html, _, _, tabla_a = armar([proc(2)], [], 3, AHORA, adjudicados=[adj])
-        self.assertIn("Le vendemos esto", html)
+        self.assertIn("Le vendemos el 100% de lo que compró", html)
         self.assertIn("Caldero", html)
-        self.assertNotIn("Lo tenemos", html)            # el presentable sin cotejo sale como antes, sin chip
-        self.assertIn("Le vendemos esto", tabla_a)
+        self.assertNotIn("de lo que piden", html)            # el presentable sin cotejo sale como antes, sin chip
+        self.assertIn("Le vendemos el 100% de lo que compró", tabla_a)
 
     def test_adjudicados_sin_migracion(self):
         class DBVieja(DBFalsa):

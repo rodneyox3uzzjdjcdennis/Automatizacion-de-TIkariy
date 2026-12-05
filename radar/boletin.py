@@ -261,16 +261,17 @@ ORDEN_VEREDICTO = {"alto": 0, "parcial": 1, "bajo": 2}
 
 
 def _veredicto_texto(f: dict, adjudicado: bool = False) -> str:
-    """'Lo tenemos · 2 de 2' / 'Parcial · 1 de 3' / 'Fuera de catálogo' ('' si no hay cotejo)."""
+    """'Le vendemos el 67% de lo que piden' (o 'de lo que compró' en un adjudicado) / 'Fuera de catálogo'
+    ('' si no hay cotejo). El porcentaje es la parte de las categorías pedidas (códigos UNSPSC) que maneja Tikariy."""
     v = f.get("veredicto")
     if v not in VEREDICTO:
         return ""
     if v == "bajo":
         return "Fuera de catálogo"
-    if adjudicado:
-        return "Le vendemos esto" if v == "alto" else "Le vendemos parte"
-    conteo = f" · {f['items_tenemos']} de {f['items_total']}" if f.get("items_total") else ""
-    return ("Lo tenemos" if v == "alto" else "Parcial") + conteo
+    que = "de lo que compró" if adjudicado else "de lo que piden"
+    if f.get("cobertura") in (None, ""):        # sin códigos: el objeto nombra una línea del catálogo
+        return f"Le vendemos parte {que}"
+    return f"Le vendemos el {float(f['cobertura']):.0%} {que}"
 
 
 def _fichas(f: dict) -> list[str]:
@@ -280,7 +281,7 @@ def _fichas(f: dict) -> list[str]:
 
 
 def _bloque_catalogo(f: dict, adjudicado: bool = False) -> str:
-    """Chip del veredicto del cotejo y, si hay algo que ofrecer, las 3 fichas del catálogo que mejor encajan."""
+    """Chip con el porcentaje que le vendemos y, debajo, un abrebocas de 3 fichas del catálogo que encajan."""
     texto = _veredicto_texto(f, adjudicado)
     if not texto:
         return ""
@@ -288,8 +289,8 @@ def _bloque_catalogo(f: dict, adjudicado: bool = False) -> str:
     html = _chip(f"<b>{escape(texto)}</b>", fondo, color)
     fichas = _fichas(f) if f["veredicto"] != "bajo" else []
     if fichas:
-        html += (f'<div style="font-size:12px;color:#374151;line-height:1.4">'
-                 f'<span style="color:{GRIS}">Del catálogo:</span> {escape(_recortar(", ".join(fichas), 95))}</div>')
+        html += "".join(f'<div style="font-size:12px;color:#374151;line-height:1.45;white-space:nowrap;overflow:hidden;'
+                        f'text-overflow:ellipsis">· {escape(_recortar(n, 48))}</div>' for n in fichas)
     return html
 
 
