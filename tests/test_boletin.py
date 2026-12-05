@@ -267,6 +267,24 @@ class TestCatalogoEnBoletin(unittest.TestCase):
         self.assertEqual(consultar_adjudicados(db, ["alta"]), [{"id": 1}])
 
 
+class TestCelular(unittest.TestCase):
+    def test_una_columna_en_celular(self):
+        adj = [{"id": i, "proveedor": f"EMPRESA {i}", "objeto": "MENAJE", "nivel": "alta", "valor": 1} for i in range(3)]
+        _, html, _, _, _ = armar([proc(1)], [], 3, AHORA, maximo=2, adjudicados=adj)
+        self.assertIn("@media only screen and (max-width:620px)", html)
+        self.assertIn('name="viewport"', html)
+        # en la tabla emparejada, la columna de adjudicados se oculta en celular…
+        self.assertIn('class="tk-col tk-der"', html)
+        # …y aparece debajo como lista propia, oculta en escritorio (y en Outlook)
+        movil = html.split('class="tk-movil"', 1)[1]
+        self.assertTrue(movil.startswith(' style="display:none;max-height:0;overflow:hidden;mso-hide:all"'))
+        self.assertIn("Empresa 0", movil)
+        self.assertIn("Empresa 1", movil)
+        self.assertNotIn("Empresa 2", movil)                 # respeta el máximo
+        self.assertIn("+ 1 más en el Excel de adjudicados", movil)
+        self.assertNotIn("Kits escolares", movil)           # los presentables no se repiten
+
+
 class TestUnaVezAlDia(unittest.TestCase):
     """cron-job.org dispara a las 7:30 y el cron de GitHub llega horas después: solo el primero envía."""
 

@@ -41,6 +41,16 @@ CAMPOS_ADJ = ("id,proveedor,documento_proveedor,tipo_empresa,es_pyme,correo,tele
 # Cotejo contra el catálogo (v_presentables_cotejo / v_adjudicados con cotejos_contratos)
 CAMPOS_COTEJO = ",veredicto,cobertura,items_total,items_tenemos,items_cotejo,productos_cotejo"
 ALTO_TARJETA = 285        # px: cada presentable y el adjudicado de al lado comparten esta altura
+ANCHO_MOVIL = 620         # px: por debajo, el correo pasa a una columna (presentables y luego adjudicados)
+# Celular: Gmail y Apple Mail respetan esta media query; Outlook de escritorio la ignora y ve las dos columnas.
+# En una columna se ocultan las celdas de adjudicados de la tabla emparejada (quedarían intercaladas) y se muestra
+# la lista de adjudicados que va debajo, oculta en escritorio.
+ESTILO_MOVIL = (f"@media only screen and (max-width:{ANCHO_MOVIL}px){{"
+                ".tk-col{display:block!important;width:100%!important;height:auto!important;"
+                "padding:0 0 12px 0!important;box-sizing:border-box}"
+                ".tk-der{display:none!important}"
+                ".tk-movil{display:block!important;max-height:none!important;overflow:visible!important}"
+                ".tk-kpi{display:inline-block!important;width:50%!important;box-sizing:border-box}}")
 COLOR = {"alta": "#1a7f37", "media": "#9a6700", "baja": "#57606a"}
 HORAS_ALERTA = 6          # sin una corrida exitosa en este tiempo → alerta
 REPETIR_ALERTA = 12       # mientras siga caído, recordar cada tantas horas
@@ -406,15 +416,17 @@ def _tablero(presentables: list[dict], adjudicados: list[dict], maximo: int, aho
         relleno = "0 8px 12px 0" if izquierda else "0 0 12px 8px"
         altura = f' height="{ALTO_TARJETA}"' if alto else ""
         estilo = f"padding:{relleno};" + (f"height:{ALTO_TARJETA}px;" if alto else "")
-        return f'<td width="50%" valign="top"{altura} style="{estilo}">{contenido}</td>'
+        clase = "tk-col" if izquierda else "tk-col tk-der"
+        return f'<td width="50%" valign="top" class="{clase}"{altura} style="{estilo}">{contenido}</td>'
 
     def vacio(texto: str) -> str:
         return f'<div style="font-size:14px;color:{GRIS};padding:4px 0 8px">{texto}</div>'
 
+    cabeza_adj = cabeza("Adjudicados", "Empresas que acaban de ganar un contrato de lo que vende Tikariy: "
+                        "posibles clientes.", len(adjudicados))
     filas = ["<tr>" + celda(cabeza("Presentables", f"Procesos abiertos{tope_txt} a los que Tikariy se puede presentar.",
                                    len(presentables)), True)
-             + celda(cabeza("Adjudicados", "Empresas que acaban de ganar un contrato de lo que vende Tikariy: "
-                            "posibles clientes.", len(adjudicados)), False) + "</tr>"]
+             + celda(cabeza_adj, False) + "</tr>"]
     izq = [_tarjeta_proceso(p, ahora) for p in presentables[:maximo]] or [vacio("No hay procesos nuevos ni por cerrar.")]
     der = [_tarjeta_adjudicado(c, ahora) for c in adjudicados[:maximo]] or [vacio("No hubo contratos adjudicados nuevos.")]
     for i in range(max(len(izq), len(der))):
@@ -425,14 +437,18 @@ def _tablero(presentables: list[dict], adjudicados: list[dict], maximo: int, aho
            if n > maximo else "" for n, nombre in ((len(presentables), "presentables"), (len(adjudicados), "adjudicados"))]
     if any(mas):
         filas.append("<tr>" + celda(mas[0], True) + celda(mas[1], False) + "</tr>")
+    # Solo celular: los adjudicados en su propia lista, debajo de los presentables (en escritorio no se ve)
+    movil = "".join(f'<div style="margin-bottom:12px">{b}</div>' for b in der) + mas[1]
     return (f'<table width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;margin-top:28px">'
-            f'{"".join(filas)}</table>')
+            f'{"".join(filas)}</table>'
+            f'<div class="tk-movil" style="display:none;max-height:0;overflow:hidden;mso-hide:all">'
+            f'<div style="margin-top:16px">{cabeza_adj}</div>{movil}</div>')
 
 
 def _kpis(cifras: list[tuple[str, str, str]]) -> str:
     ancho = f"{100 // len(cifras)}%"
     celdas = "".join(
-        f'<td width="{ancho}" style="padding:4px"><div style="background:#f9fafb;border-radius:10px;padding:14px 6px;'
+        f'<td width="{ancho}" class="tk-kpi" style="padding:4px"><div style="background:#f9fafb;border-radius:10px;padding:14px 6px;'
         f'text-align:center"><div style="font-size:26px;font-weight:700;color:{color}">{valor}</div>'
         f'<div style="font-size:12px;color:{GRIS};margin-top:2px">{etiqueta}</div></div></td>'
         for valor, etiqueta, color in cifras)
@@ -512,7 +528,8 @@ def armar(nuevos: list[dict], pronto: list[dict], dias_urgente: int, ahora: date
                   (str(len(pronto)), f"cierran en {dias_urgente} días o menos", "#b91c1c"),
                   (str(len(adjudicados)), "adjudicados", "#6d28d9")])
     tope_txt = f" de hasta {_valor_corto(tope)}" if tope else ""
-    html = f"""<!doctype html><html><body style="margin:0;padding:20px 12px;background:#ffffff;color:#111827;
+    html = f"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>{ESTILO_MOVIL}</style></head><body style="margin:0;padding:20px 12px;background:#ffffff;color:#111827;
 font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-width:760px;margin:auto">
 <div style="font-size:22px;font-weight:700">Radar Tikariy</div>
 <div style="font-size:13px;color:{GRIS};margin-top:2px">{fecha}</div>
