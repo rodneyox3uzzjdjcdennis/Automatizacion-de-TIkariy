@@ -266,7 +266,9 @@ def cotejar(items: list[dict], indice: Indice, unspsc: set[str] | None = None) -
 
 # El objeto de un proceso nombra líneas ("mobiliario escolar", "menaje", "instrumentos musicales"), no ítems:
 # la lectura rápida compara contra los rótulos de línea del catálogo (segmento, categoría, clasificación).
-SINONIMOS = {"didactic": "pedagogic", "ludic": "pedagogic", "mueble": "mobiliari", "deportiv": "deport"}
+# Claves ya en raíz (ver raiz()): "muebles" → "muebl", "asientos" → "asient".
+SINONIMOS = {"didactic": "pedagogic", "ludic": "pedagogic", "muebl": "mobiliari", "deportiv": "deport",
+             "asient": "sill"}
 _ROTULOS_VACIOS = {"educativ", "consum", "devolutiv", "multiedad", "basic", "medi", "general", "otro", "nacional"}
 # Primeras palabras demasiado generales para bastar solas ("material" pedagógico, "equipo" de apoyo…)
 _NUCLEO_GENERICO = {"material", "element", "equip", "apoy", "jueg", "dotacion", "recurs", "articul", "implement",
@@ -392,6 +394,65 @@ def codigos_proceso(proceso: dict) -> list[str]:
     return vistos
 
 
+# Accesorios y repuestos: no deben encabezar las sugerencias cuando se pide el producto principal.
+ACCESORIOS = {raiz(w) for w in ("cable", "cables", "atril", "soporte", "estuche", "funda", "repuesto", "accesorio",
+                                "accesorios", "correa", "parche", "cuerdas", "baquetas", "boquilla", "adaptador",
+                                "base", "tapa", "bolsa", "maleta")}
+
+
+def ordenar_candidatos(indice: Indice, candidatos: list[int], codigo: str, nombre_clase: str,
+                       texto_proc: set[str]) -> list[tuple[float, int]]:
+    """Ordena las fichas de una categoría pedida de la más a la menos representativa:
+    1. la categoría de la ficha coincide con la pedida ("Batería de cocina" → ollas, calderos, sartenes);
+    2. lo que el objeto nombra, sin premiar las palabras comunes a toda la línea ("instrumentos musicales");
+    3. mismo código o clase UNSPSC que la ficha (Anexo 1 del MEN);
+    4. los accesorios y repuestos van al final, salvo que se pidan accesorios."""
+    if not candidatos:
+        return []
+    n = len(candidatos)
+
+    def cat_tokens(p: dict) -> set[str]:
+        return set(fichas(" ".join(filter(None, [p.get("categoria"), p.get("clasificacion"), p.get("segmento")]))))
+    categorias = {i: cat_tokens(indice.productos[i]) for i in candidatos}
+    df: Counter = Counter()
+    for i in candidatos:
+        df.update({t for v in indice.variantes[i] for t in v} | categorias[i])
+
+    def local(t: str) -> float:  # peso dentro de la línea: lo que comparten casi todas las fichas no desempata
+        return 0.3 if t.isdigit() else math.log(1 + n / df[t]) if df.get(t) else math.log(1 + n)
+
+    def cobertura(palabras: set[str] | list[str], en: set[str] | list[str], peso) -> float:
+        palabras = set(palabras)
+        total = sum(peso(t) for t in palabras)
+        return sum(peso(t) for t in palabras if any(coincide(t, u) for u in en)) / total if total else 0.0
+
+    clase = [SINONIMOS.get(t, t) for t in fichas(nombre_clase) if t not in ("domestic", "uso", "general")]
+    # Tipo de producto más común de la línea (sillas, mesas, ollas…): desempata cuando lo pedido es genérico
+    nucleos = Counter(indice.variantes[i][0][0] for i in candidatos if indice.variantes[i] and indice.variantes[i][0])
+    max_nucleo = max(nucleos.values(), default=1)
+    pide_accesorios = bool(re.search(r"accesorio|pieza|repuesto|suministro", nombre_clase, re.I))
+    salida = []
+    for i in candidatos:
+        p, vs = indice.productos[i], indice.variantes[i]
+        nombre_tok = vs[0] if vs else []
+        # 1. categoría: el peso general mantiene lo esencial ("instrumentos musicales"), el de la línea desempata ("aula")
+        donde = categorias[i] | set(nombre_tok)
+        s = 0.35 * cobertura(clase, donde, indice.peso) + 0.15 * cobertura(clase, donde, local)
+        if (clase and nombre_tok and clase[0] not in _NUCLEO_GENERICO | {"set", "kit"}
+                and coincide(clase[0], nombre_tok[0])):  # "Impresoras…" → IMPRESORA (no "Sets…" → SET DE …)
+            s += 0.3
+        if nombre_tok:
+            s += 0.1 * nucleos[nombre_tok[0]] / max_nucleo
+        s += 0.6 * max((cobertura(v, texto_proc, local) for v in vs), default=0)      # 2
+        if p.get("unspsc"):                                                           # 3
+            s += 0.5 if p["unspsc"] == codigo else 0.3 if p["unspsc"][:6] == codigo[:6] else 0
+        if nombre_tok and nombre_tok[0] in ACCESORIOS and not pide_accesorios:       # 4
+            s -= 0.4
+        salida.append((round(s, 3), i))
+    salida.sort(key=lambda x: (-x[0], indice.productos[x[1]]["nombre"]))
+    return salida
+
+
 def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]]) -> dict:
     """Cruce automático de un proceso contra el catálogo.
     · Cada código UNSPSC del proceso es un ítem pedido: LO TENEMOS si su familia está en una línea de Tikariy
@@ -404,17 +465,7 @@ def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]]) -> 
         nombre = unspsc.nombre(c) or "(código sin nombre en el clasificador)"
         candidatos = [i for i, p in enumerate(indice.productos)
                       if any(c.startswith(f) for f in familias[i]) or (p.get("unspsc") and p["unspsc"] == c)]
-        tok = fichas(nombre)
-
-        def orden(i: int, c: str = c, tok: list[str] = tok) -> float:
-            p = indice.productos[i]
-            s = max((indice.puntaje(tok, v, indice.contexto[i]) for v in indice.variantes[i]), default=0)
-            # lo que el objeto del proceso nombra pesa: "colchonetas" en el objeto sube la ficha de colchoneta
-            s += 0.6 * max((indice.cobertura_en(texto_proc, v) for v in indice.variantes[i]), default=0)
-            if p.get("unspsc"):  # mismo código o misma clase que la ficha del Anexo 1
-                s += 0.5 if p["unspsc"] == c else 0.25 if p["unspsc"][:6] == c[:6] else 0
-            return s
-        ranking = sorted(((orden(i), i) for i in candidatos), reverse=True)[:3]
+        ranking = ordenar_candidatos(indice, candidatos, c, nombre, texto_proc)[:3]
         prods = [_ficha(indice.productos[i], s) for s, i in ranking]
         items.append({"item": nombre, "codigo": c, "estado": "LO TENEMOS" if candidatos else "NO LO MANEJAMOS",
                       "fichas_en_linea": len(candidatos), "productos": prods})

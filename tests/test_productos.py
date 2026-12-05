@@ -306,6 +306,26 @@ class TestCotejoAutomatico(unittest.TestCase):
         self.assertEqual(r["veredicto"], "sin_datos")
         self.assertIsNone(r["cobertura"])
 
+    def test_orden_prefiere_categoria_y_baja_accesorios(self):
+        base = mini_catalogo()[0]
+        prods = [
+            dict(base, codigo_ficha="1", nombre="CABLES INSTRUMENTOS MUSICALES", elemento_analogo=None,
+                 categoria="Instrumentos Musicales", clasificacion=None),
+            dict(base, codigo_ficha="2", nombre="BOMBO HEMBRA", elemento_analogo=None,
+                 categoria="Instrumentos Musicales", clasificacion=None, unspsc="60131400"),
+            dict(base, codigo_ficha="3", nombre="ESTUFA ELÉCTRICA DE 1 PUESTO", elemento_analogo=None,
+                 categoria="EQUIPOS DE COCINA", clasificacion="MENAJE DE COCINA"),
+            dict(base, codigo_ficha="4", nombre="OLLA # 20 EN ALUMINIO", elemento_analogo="OLLA",
+                 categoria="BATERÍA DE COCINA", clasificacion="MENAJE DE COCINA"),
+        ]
+        ind = cotejo.Indice.construir(prods)
+        musica = cotejo.ordenar_candidatos(ind, [0, 1], "60131400", "Instrumentos de percusión",
+                                           set(cotejo.fichas("dotación de instrumentos musicales")))
+        self.assertEqual(prods[musica[0][1]]["nombre"], "BOMBO HEMBRA")
+        cocina = cotejo.ordenar_candidatos(ind, [2, 3], "52151800", "Batería de cocina doméstica",
+                                           set(cotejo.fichas("suministro de menaje para restaurantes escolares")))
+        self.assertEqual(prods[cocina[0][1]]["nombre"], "OLLA # 20 EN ALUMINIO")
+
     def test_mapa_real_cubre_todo_el_catalogo(self):
         """Cada ficha del catálogo real debe quedar al menos en una familia UNSPSC (si no, nunca se cotejaría)."""
         if not productos.CATALOGO.exists():
