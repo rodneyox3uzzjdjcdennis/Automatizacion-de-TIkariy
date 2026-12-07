@@ -21,9 +21,13 @@
   --color-naranja-700: #b84513;
 
   --color-mostaza: #edae4e;
+  --color-mostaza-50: #fdf3e1;
+  --color-mostaza-800: #8a5a12;
   --color-verde: #4fa259;
+  --color-verde-50: #e8f3ea;
   --color-verde-700: #3b7c43;
   --color-morado: #722c8d;
+  --color-rojo-50: #fdecea;
   --color-rojo-700: #b42318;
 
   --color-fondo: #f7f5f2;
@@ -48,4 +52,22 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-turquesa-700);
   outline-offset: 2px;
+}
+
+/* Barra de cobertura: <progress> en vez de un div con width en style="" (la CSP bloquea estilos en línea). */
+progress.cobertura {
+  appearance: none;
+  border: 0;
+  background: var(--color-crema);
+}
+progress.cobertura::-webkit-progress-bar {
+  background: var(--color-crema);
+}
+progress.cobertura::-webkit-progress-value {
+  background: var(--color-turquesa-500);
+  border-radius: 9999px;
+}
+progress.cobertura::-moz-progress-bar {
+  background: var(--color-turquesa-500);
+  border-radius: 9999px;
 }
