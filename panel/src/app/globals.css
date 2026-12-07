@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/* Marca Tikariy (docs/identidad-marca.md), versión sobria para el panel.
+   Los tonos 500 son para rellenos y barras; para texto, los 700 (contraste ≥ 4.5:1 sobre blanco). */
+@theme {
+  --font-sans: var(--font-montserrat), system-ui, sans-serif;
+
+  --color-turquesa-50: #e6f6f8;
+  --color-turquesa-100: #cdecef;
+  --color-turquesa-200: #a3d9de;
+  --color-turquesa-500: #3eb0be;
+  --color-turquesa-600: #3498a5;
+  --color-turquesa-700: #2c7f8b;
+  --color-turquesa-800: #246671;
+  --color-turquesa-900: #1b4d57;
+
+  --color-naranja-50: #fef7ee;
+  --color-naranja-100: #fdedd6;
+  --color-naranja-500: #ed7620;
+  --color-naranja-600: #de5c14;
+  --color-naranja-700: #b84513;
+
+  --color-mostaza: #edae4e;
+  --color-verde: #4fa259;
+  --color-verde-700: #3b7c43;
+  --color-morado: #722c8d;
+  --color-rojo-700: #b42318;
+
+  --color-fondo: #f7f5f2;
+  --color-crema: #f0ede8;
+  --color-linea: #e8e4de;
+  --color-tinta: #2d2d2d;
+  --color-tinta-2: #5a5550;
+  --color-tinta-3: #8c8680;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-fondo);
+  color: var(--color-tinta);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1; /* cifras alineadas en todo el panel */
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-turquesa-700);
+  outline-offset: 2px;
+}

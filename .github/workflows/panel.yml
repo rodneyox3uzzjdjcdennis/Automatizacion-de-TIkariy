@@ -1,0 +1,46 @@
+name: Panel
+
+# Revisa el panel en cada cambio de panel/: lint, tipos, build y dependencias vulnerables.
+# El despliegue lo hace la integración de Vercel; esto evita que algo roto o vulnerable pase inadvertido.
+on:
+  push:
+    branches: [main]
+    paths: ["panel/**", ".github/workflows/panel.yml"]
+  pull_request:
+    paths: ["panel/**", ".github/workflows/panel.yml"]
+  schedule:
+    - cron: "23 11 * * 1" # lunes 6:23 Bogotá: auditoría semanal aunque no haya cambios
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: panel
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Valores falsos: el build no se conecta a Supabase.
+      SUPABASE_URL: https://ejemplo.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_no_es_real_000000
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: panel/.nvmrc
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
