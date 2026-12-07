@@ -49,7 +49,7 @@ def _fecha_soql(dt: datetime) -> str:
 
 
 def consultar(dataset: str, where: str, orden: str, sesion: requests.Session | None = None,
-              max_registros: int | None = None) -> Iterator[dict[str, Any]]:
+              max_registros: int | None = None, pagina: int = PAGINA) -> Iterator[dict[str, Any]]:
     """Recorre todas las páginas de una consulta SoQL."""
     sesion = sesion or requests.Session()
     token = os.getenv("SOCRATA_APP_TOKEN")
@@ -57,7 +57,7 @@ def consultar(dataset: str, where: str, orden: str, sesion: requests.Session | N
     offset = 0
     leidos = 0
     while True:
-        params = {"$where": where, "$order": orden, "$limit": PAGINA, "$offset": offset}
+        params = {"$where": where, "$order": orden, "$limit": pagina, "$offset": offset}
         for intento in range(4):
             try:
                 r = sesion.get(f"{BASE}/{dataset}.json", params=params, headers=headers, timeout=90)
@@ -78,9 +78,9 @@ def consultar(dataset: str, where: str, orden: str, sesion: requests.Session | N
             leidos += 1
             if max_registros and leidos >= max_registros:
                 return
-        if len(filas) < PAGINA:
+        if len(filas) < pagina:
             return
-        offset += PAGINA
+        offset += pagina
 
 
 def leer_secop_ii(desde: datetime, excluir_modalidades: list[str], **kw) -> Iterator[dict]:
@@ -88,6 +88,14 @@ def leer_secop_ii(desde: datetime, excluir_modalidades: list[str], **kw) -> Iter
     if excluir_modalidades:
         where += f" AND modalidad_de_contratacion not in ({_soql_lista(excluir_modalidades)})"
     return consultar(DATASET_SECOP_II, where, "fecha_de_ultima_publicaci, id_del_proceso", **kw)
+
+
+def ultima_publicacion_secop_ii(**kw) -> str | None:
+    """Fecha del registro más reciente que tiene el dataset de SECOP II (ISO, hora Colombia).
+    Sirve para notar cuando datos.gov.co deja de publicar y para no perder lo que publique tarde."""
+    filas = list(consultar(DATASET_SECOP_II, "fecha_de_ultima_publicaci IS NOT NULL",
+                           "fecha_de_ultima_publicaci DESC", max_registros=1, pagina=1, **kw))
+    return _fecha(filas[0].get("fecha_de_ultima_publicaci")) if filas else None
 
 
 def leer_secop_i(desde: datetime, **kw) -> Iterator[dict]:

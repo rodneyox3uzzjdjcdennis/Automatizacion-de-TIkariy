@@ -78,7 +78,7 @@ class Supabase:
     def ultima_corrida_ok(self, tipo: str = "radar") -> dict | None:
         r = self._ok(self.s.get(f"{self.url}/corridas", params={
             "estado": "eq.ok", "tipo": f"eq.{tipo}", "order": "iniciada.desc", "limit": 1,
-            "select": "id,iniciada,terminada,desde"}, timeout=60))
+            "select": "id,iniciada,terminada,desde,estadisticas"}, timeout=60))
         filas = r.json()
         return filas[0] if filas else None
 

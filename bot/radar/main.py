@@ -28,6 +28,12 @@ RAIZ = Path(__file__).resolve().parent.parent
 # Datos abiertos se cargan con ~1 día de rezago: un proceso publicado hoy aparece mañana
 # con su fecha original. Por eso cada corrida relee 3 días hacia atrás (el upsert es idempotente).
 MARGEN = timedelta(days=3)
+# SECOP II a veces deja de publicar varios días y luego carga todo junto, con las fechas originales.
+# Por eso su ventana arranca en el último dato que ya tenía el dataset (menos este margen), no en la
+# fecha de la corrida: así no se pierde lo que llegue tarde, aunque el atraso sea de más de 3 días.
+MARGEN_SECOP_II = timedelta(days=1)
+# Más de este atraso en SECOP II se anota en la corrida (lo muestra el panel).
+ATRASO_ALERTA = timedelta(hours=36)
 
 
 def ahora_colombia() -> datetime:
@@ -90,19 +96,36 @@ def solo_utiles(procesos: list[dict], analisis: list[dict], existentes: set[tupl
     return [p for p in procesos if p["clave"] in claves], [a for a in analisis if a["clave"] in claves]
 
 
-def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None) -> tuple[list[dict], dict]:
+def ventana_secop_ii(desde: datetime, hasta_previo: str | None) -> datetime:
+    """Inicio de lectura de SECOP II: el más temprano entre la ventana normal y el último dato
+    que ya tenía el dataset menos MARGEN_SECOP_II."""
+    if not hasta_previo:
+        return desde
+    return min(desde, datetime.fromisoformat(hasta_previo) - MARGEN_SECOP_II)
+
+
+def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None,
+                 desde_secop2: datetime | None = None, hasta_secop2: str | None = None) -> tuple[list[dict], dict]:
     por_id: dict[str, dict] = {}
     stats = {}
     if "secop2" in fuentes:
         n = 0
+        inicio = desde_secop2 or desde
+        hasta = hasta_secop2
         excl = perfil["modalidades"].get("excluir_en_consulta_secop_ii", [])
-        for f in secop.leer_secop_ii(desde, excl, max_registros=max_reg):
+        for f in secop.leer_secop_ii(inicio, excl, max_registros=max_reg):
             reg = secop.normalizar_secop_ii(f)
             reg["_raw"] = f
             por_id[reg["clave"]] = reg            # si hay duplicados, gana la última versión
             n += 1
+            fecha = reg.get("fecha_ultima_publicacion")
+            if fecha and (not hasta or fecha > hasta):
+                hasta = fecha
         stats["secop2_leidos"] = n
-        log.info("SECOP II: %s registros leídos", n)
+        stats["secop2_desde"] = inicio.isoformat(timespec="minutes")
+        if hasta:
+            stats["secop2_hasta"] = hasta         # se hereda a la próxima corrida aunque hoy no llegue nada
+        log.info("SECOP II: %s registros leídos desde %s (último dato del dataset: %s)", n, inicio, hasta or "—")
     if "secop1" in fuentes:
         n = 0
         for f in secop.leer_secop_i(desde, max_registros=max_reg):
@@ -254,14 +277,34 @@ def main(argv: list[str] | None = None) -> int:
             desde = ahora - timedelta(days=2)
     log.info("Perfil %s · leyendo desde %s (hora Colombia)", version, desde)
 
+    # Ventana propia de SECOP II (ver MARGEN_SECOP_II). El último dato conocido se hereda de la
+    # corrida anterior; si no hay, se le pregunta al dataset.
+    fuentes = [f.strip() for f in args.fuentes.split(",") if f.strip()]
+    hasta_secop2 = desde_secop2 = None
+    if "secop2" in fuentes:
+        previa = db.ultima_corrida_ok() if db else None
+        hasta_secop2 = ((previa or {}).get("estadisticas") or {}).get("secop2_hasta")
+        if not hasta_secop2:
+            try:
+                hasta_secop2 = secop.ultima_publicacion_secop_ii()
+            except Exception as e:                # no frena la corrida: queda la ventana normal
+                log.warning("No se pudo consultar el último dato de SECOP II: %s", e)
+        explicita = bool(args.desde or args.dias)
+        desde_secop2 = desde if explicita else ventana_secop_ii(desde, hasta_secop2)
+
     corrida = None
     if db:
         db.guardar_perfil(version, perfil)
         corrida = db.iniciar_corrida(desde, version)
 
     try:
-        fuentes = [f.strip() for f in args.fuentes.split(",") if f.strip()]
-        registros, stats = leer_fuentes(fuentes, desde, perfil, args.max)
+        registros, stats = leer_fuentes(fuentes, desde, perfil, args.max, desde_secop2, hasta_secop2)
+        if stats.get("secop2_hasta"):
+            atraso = ahora - datetime.fromisoformat(stats["secop2_hasta"])
+            if atraso > ATRASO_ALERTA:
+                stats["secop2_atraso_horas"] = round(atraso.total_seconds() / 3600)
+                log.warning("SECOP II no publica datos nuevos desde %s (%s h). Se seguirá releyendo desde ahí.",
+                            stats["secop2_hasta"], stats["secop2_atraso_horas"])
         procesos, analisis = procesar(registros, filtro, ahora)
         for a in analisis:
             a["perfil_version"] = version
