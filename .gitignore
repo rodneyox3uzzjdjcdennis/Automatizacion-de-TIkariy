@@ -23,3 +23,8 @@ supabase/.branches/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Insumos de la fase 2 (documentos de la empresa, costos): datos sensibles, nunca al repo.
+# Solo se versiona la lista de lo que hay que reunir.
+insumos/*
+!insumos/LISTA.md
