@@ -1,6 +1,6 @@
 # Radar Tikariy: avances
 
-Estado al **2 de diciembre de 2026**. Para la puesta en marcha y el detalle técnico, ver `README.md`.
+Estado al **2 de diciembre de 2026**. Para la puesta en marcha y el detalle técnico, ver [bot.md](bot.md).
 
 ## Qué funciona hoy
 

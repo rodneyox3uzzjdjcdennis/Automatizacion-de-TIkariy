@@ -1,8 +1,25 @@
+# Secretos locales (cada carpeta tiene su .env.example)
+.env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.pyc
 .venv/
-.env
-salida/
 
-# PDF originales del catálogo (pesados); en el repo van catalogo.json y catalogo_indice.csv
-productos/*.pdf
+# Bot: salidas locales y PDF originales del catálogo (pesados).
+# En el repo van catalogo.json y catalogo_indice.csv.
+bot/salida/
+bot/productos/*.pdf
+
+# Supabase CLI local
+supabase/.temp/
+supabase/.branches/
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
