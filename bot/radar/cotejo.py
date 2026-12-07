@@ -73,6 +73,69 @@ def coincide(a: str, b: str) -> bool:
     return len(corta) >= 5 and larga.startswith(corta) and len(larga) - len(corta) <= 3
 
 
+def palabras(texto: str) -> set[str]:
+    """Palabras enteras, sin tildes ni mayúsculas. Para comparar sin el falso parecido de las raíces
+    ("papelería" no es "papelera"; "secretaría" no es "secretos")."""
+    return set(re.findall(r"[a-zñ0-9]+", normalizar(texto)))
+
+
+def encaja(palabra: str, en: set[str]) -> bool:
+    """`palabra` (o su plural) está en `en`. Con * al final vale como comienzo ("acuarel*").
+    Con espacios es una frase y `en` debe traer la clave "_texto" (ver Indice.palabras)."""
+    if " " in palabra:
+        return f" {palabra} " in next((w for w in en if w.startswith(" ")), "")
+    if palabra.endswith("*"):
+        return any(w.startswith(palabra[:-1]) for w in en)
+    formas = {palabra, f"{palabra}s", f"{palabra}es"}
+    if palabra.endswith("z"):
+        formas.add(f"{palabra[:-1]}ces")  # lápiz → lápices
+    return bool(formas & en)
+
+
+# Primeras palabras que no dicen qué es el producto ("SET DE…", "JUEGO DE…") y se saltan.
+_PREFIJOS = {"set", "juego", "juegos", "kit", "caja", "par", "pack", "paquete", "libro"}
+# Núcleos que en el texto de un proceso casi siempre significan otra cosa ("banco de proyectos",
+# "en el marco de", "bajo la modalidad"): no bastan para sugerir la ficha.
+NUCLEO_AMBIGUO = {"equipo", "equipos", "escritorio", "marco", "marcos", "bajo", "banco", "cambio", "cambios", "primera",
+                  "modulo", "mueble", "muebles", "material", "materiales", "elemento", "elementos", "tabla",
+                  "punto", "cuentas", "torre", "figuras", "uno", "tubos", "palo", "soporte", "contenedor"}
+
+
+def nucleo_nombre(nombre: str) -> str:
+    ws = [w for w in re.findall(r"[a-zñ0-9]+", normalizar(nombre)) if not w.isdigit()]
+    ws = [w for w in ws if w not in STOP or w == "bajo"]  # "bajo" eléctrico: la palabra sí es el producto
+    while len(ws) > 1 and ws[0] in _PREFIJOS:
+        ws = ws[1:]
+    return ws[0] if ws else ""
+
+
+def es_libro(p: dict) -> bool:
+    n = normalizar(f"{p.get('nombre') or ''}")
+    return (n.startswith("libro") or "libros" in normalizar(p.get("catalogo") or "")
+            or normalizar(p.get("categoria") or "").strip() == "libros")
+
+
+# Para quién es: productos de primera infancia y procesos dirigidos a niños.
+_INFANTIL = re.compile(r"\b(infantil(es)?|bebes?|kinder|cunas?|lactancia|lactantes?|primera infancia|"
+                       r"\d+ meses|grupo de edad|parvulos?|preescolar)\b")
+_CONTEXTO_NINOS = re.compile(r"\b(infantil(es)?|ninos?|ninas?|ninez|infancia|jardin(es)?|preescolar|transicion|"
+                             r"cdi|hcb|fami|hogar(es)? comunitarios?|bebes?|lactantes?|kinder|guarderias?|"
+                             r"parvulos?|ludotecas? infantil(es)?|aguinaldos?)\b")
+
+
+def es_para_ninos(texto: str) -> bool:
+    return bool(_CONTEXTO_NINOS.search(normalizar(texto)))
+
+
+# Tallas, números y tamaños: "PETOS TALLA L/M/S" o "OLLA # 20/24/32" son la misma ficha para sugerir.
+_VARIANTE = re.compile(r"\b(talla\s+\w+|n[o°º]?\s*\d+|#\s*\d+|\d+([.,]\d+)?\s*(\"|pulgadas?|cm|mm|m|l|lt|litros?|"
+                       r"libras?|kg|gr|oz)?|grande|mediano|mediana|pequeno|pequena|tipo\s+[a-z])\b")
+
+
+def base_nombre(nombre: str) -> str:
+    return re.sub(r"\s+", " ", _VARIANTE.sub(" ", normalizar(re.sub(r'["”]', " ", nombre or "")))).strip()
+
+
 # ---------------------------------------------------------------------------------------------
 # Índice del catálogo
 # ---------------------------------------------------------------------------------------------
@@ -82,6 +145,12 @@ class Indice:
     variantes: list[list[list[str]]] = field(default_factory=list)  # por producto: [fichas nombre, fichas análogo…]
     contexto: list[set[str]] = field(default_factory=list)  # por producto: categoría, material, color…
     idf: dict[str, float] = field(default_factory=dict)
+    palabras: list[set[str]] = field(default_factory=list)  # por producto: palabras enteras del nombre y el análogo
+    nucleo: list[str] = field(default_factory=list)         # por producto: primera palabra del nombre ("olla", "silla")
+    libro: list[bool] = field(default_factory=list)         # libros y cuentos: no se sugieren para otra cosa
+    infantil: list[bool] = field(default_factory=list)      # pensado para niños pequeños (silla infantil, cuna…)
+    por_regla: dict[str, list[int]] = field(default_factory=dict)  # caché de candidatos_clase por clase/familia
+    lineas: dict | None = None                                     # caché de lineas_catalogo
 
     @classmethod
     def construir(cls, productos: list[dict]) -> "Indice":
@@ -101,6 +170,13 @@ class Indice:
                 p.get("categoria"), p.get("clasificacion"), p.get("categoria_general"),
                 specs.get("Material"), specs.get("Color"), specs.get("Colores")])))))
             df.update({t for v in vs for t in v})
+            texto_ficha = f"{nombre} {p.get('elemento_analogo') or ''}"
+            # el texto completo va como un elemento más (empieza con espacio) para las frases de varias palabras
+            ind.palabras.append(palabras(texto_ficha) | {" " + " ".join(re.findall(r"[a-zñ0-9]+", normalizar(texto_ficha))) + " "})
+            ind.nucleo.append(nucleo_nombre(nombre))
+            ind.libro.append(es_libro(p))
+            ind.infantil.append(bool(_INFANTIL.search(normalizar(" ".join(filter(None, [
+                p["nombre"], p.get("clasificacion"), p.get("categoria"), p.get("catalogo")]))))))
         n = len(productos)
         ind.idf = {t: math.log(1 + n / c) for t, c in df.items()}
         return ind
@@ -280,7 +356,10 @@ def _con_sinonimos(tokens: list[str]) -> set[str]:
 
 
 def lineas_catalogo(indice: Indice) -> dict[str, tuple[list[str], list[int]]]:
-    """rótulo de línea → (palabras del rótulo en orden, índices de los productos que la componen)."""
+    """rótulo de línea → (palabras del rótulo en orden, índices de los productos que la componen).
+    Se arma una vez por índice: no cambia entre procesos."""
+    if indice.lineas is not None:
+        return indice.lineas
     lineas: dict[str, tuple[list[str], list[int]]] = {}
     for i, p in enumerate(indice.productos):
         for campo in ("segmento", "categoria", "clasificacion", "categoria_general"):
@@ -292,6 +371,7 @@ def lineas_catalogo(indice: Indice) -> dict[str, tuple[list[str], list[int]]]:
                 continue
             clave = rotulo.capitalize()
             lineas.setdefault(clave, (toks, []))[1].append(i)
+    indice.lineas = lineas
     return lineas
 
 
@@ -347,6 +427,39 @@ def imprimir_lectura(filas: list[dict]) -> None:
 # Cotejo automático (lo corre el bot por cada proceso; sin anexo técnico)
 # ---------------------------------------------------------------------------------------------
 MAPA_UNSPSC = RAIZ / "config" / "catalogo_unspsc.yaml"
+MAPA_FICHAS = RAIZ / "config" / "fichas_por_clase.yaml"
+
+
+def fichas_por_clase(ruta: Path = MAPA_FICHAS) -> dict[str, list[str]]:
+    """Clase (6) o familia (4) UNSPSC → palabras que debe tener una ficha para servirle (ver el yaml)."""
+    import yaml
+    datos = yaml.safe_load(ruta.read_text(encoding="utf-8")) or {}
+    return {str(k): [str(w) for w in (v or [])] for k, v in (datos.get("clases") or {}).items()}
+
+
+def regla_clase(codigo: str, reglas: dict[str, list[str]]) -> list[str] | None:
+    """Palabras de la clase del código; si no está, las de su familia; None si ninguna está en el mapa."""
+    return reglas.get(codigo[:6], reglas.get(codigo[:4]))
+
+
+def candidatos_clase(indice: "Indice", codigo: str, familias: list[set[str]],
+                     reglas: dict[str, list[str]]) -> list[int]:
+    """Fichas que le sirven a una categoría pedida. Con regla en fichas_por_clase.yaml: las que nombran ese tipo
+    de producto (los libros, solo si la regla habla de libros). Sin regla: toda la familia, como antes.
+    Siempre cuentan las fichas con el mismo código UNSPSC exacto (Anexo 1 del MEN)."""
+    regla = regla_clase(codigo, reglas)
+    exactos = {i for i, p in enumerate(indice.productos) if p.get("unspsc") and p["unspsc"] == codigo}
+    if regla is None:
+        return [i for i in range(len(indice.productos)) if i in exactos or any(codigo.startswith(f) for f in familias[i])]
+    clave = codigo[:6] if codigo[:6] in reglas else codigo[:4]
+    if clave not in indice.por_regla:  # se calcula una vez por clase y corrida, no por proceso
+        # Un libro solo encaja con las palabras de libros; lo demás, con las otras ("estante para libros"
+        # es un mueble, no una publicación).
+        de_libros = [w for w in regla if w.startswith(("libro", "cuento"))]
+        otras = [w for w in regla if w not in de_libros]
+        indice.por_regla[clave] = [i for i in range(len(indice.productos))
+                                   if any(encaja(w, indice.palabras[i]) for w in (de_libros if indice.libro[i] else otras))]
+    return sorted(exactos | set(indice.por_regla[clave]))
 
 
 def familias_por_producto(productos: list[dict], ruta: Path = MAPA_UNSPSC) -> list[set[str]]:
@@ -371,7 +484,7 @@ def familias_por_producto(productos: list[dict], ruta: Path = MAPA_UNSPSC) -> li
 def huella_catalogo() -> str:
     import hashlib
     h = hashlib.sha1()
-    for f in (CATALOGO, MAPA_UNSPSC):
+    for f in (CATALOGO, MAPA_UNSPSC, MAPA_FICHAS):
         h.update(f.read_bytes())
     return h.hexdigest()[:12]
 
@@ -401,12 +514,14 @@ ACCESORIOS = {raiz(w) for w in ("cable", "cables", "atril", "soporte", "estuche"
 
 
 def ordenar_candidatos(indice: Indice, candidatos: list[int], codigo: str, nombre_clase: str,
-                       texto_proc: set[str]) -> list[tuple[float, int]]:
+                       texto_proc: set[str], para_ninos: bool | None = None) -> list[tuple[float, int]]:
     """Ordena las fichas de una categoría pedida de la más a la menos representativa:
     1. la categoría de la ficha coincide con la pedida ("Batería de cocina" → ollas, calderos, sartenes);
     2. lo que el objeto nombra, sin premiar las palabras comunes a toda la línea ("instrumentos musicales");
     3. mismo código o clase UNSPSC que la ficha (Anexo 1 del MEN);
-    4. los accesorios y repuestos van al final, salvo que se pidan accesorios."""
+    4. los accesorios y repuestos van al final, salvo que se pidan accesorios;
+    5. si el proceso no es para niños (para_ninos=False), lo de primera infancia va al final: una junta de
+       acción comunal no compra sillas infantiles."""
     if not candidatos:
         return []
     n = len(candidatos)
@@ -448,37 +563,67 @@ def ordenar_candidatos(indice: Indice, candidatos: list[int], codigo: str, nombr
             s += 0.5 if p["unspsc"] == codigo else 0.3 if p["unspsc"][:6] == codigo[:6] else 0
         if nombre_tok and nombre_tok[0] in ACCESORIOS and not pide_accesorios:       # 4
             s -= 0.4
+        if para_ninos is False and indice.infantil[i]:                                # 5
+            s -= 0.6
         salida.append((round(s, 3), i))
     salida.sort(key=lambda x: (-x[0], indice.productos[x[1]]["nombre"]))
     return salida
 
 
-def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]]) -> dict:
+def elegir_distintas(indice: Indice, ranking: list[tuple[float, int]], maximo: int = 3) -> list[tuple[float, int]]:
+    """Las primeras `maximo` fichas sin repetir producto: tallas y tamaños cuentan como uno
+    (PETOS TALLA L, M y S → solo el primero)."""
+    salida, vistos = [], set()
+    for s, i in ranking:
+        b = base_nombre(indice.productos[i]["nombre"])
+        if b in vistos:
+            continue
+        vistos.add(b)
+        salida.append((s, i))
+        if len(salida) == maximo:
+            break
+    return salida
+
+
+def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]],
+                    reglas: dict[str, list[str]] | None = None) -> dict:
     """Cruce automático de un proceso contra el catálogo.
     · Cada código UNSPSC del proceso es un ítem pedido: LO TENEMOS si su familia está en una línea de Tikariy
       (o coincide exacto con una ficha), NO LO MANEJAMOS si no. Se listan las fichas que mejor encajan.
     · Además, las líneas y productos que el objeto nombra en texto (lectura_rapida)."""
     from radar import unspsc
+    reglas = fichas_por_clase() if reglas is None else reglas
     items, sugeridos = [], {}
-    texto_proc = set(fichas(f"{proceso.get('nombre') or ''} {proceso.get('descripcion') or ''}"))
+    texto = f"{proceso.get('nombre') or ''} {proceso.get('descripcion') or ''}"
+    texto_proc = set(fichas(texto))
+    palabras_proc = palabras(texto)
+    para_ninos = es_para_ninos(texto)
+    menciona_libros = any(encaja(w, palabras_proc) for w in ("libro", "cuento", "lectura", "literatura", "biblioteca"))
     for c in codigos_proceso(proceso):
         nombre = unspsc.nombre(c) or "(código sin nombre en el clasificador)"
-        candidatos = [i for i, p in enumerate(indice.productos)
-                      if any(c.startswith(f) for f in familias[i]) or (p.get("unspsc") and p["unspsc"] == c)]
-        ranking = ordenar_candidatos(indice, candidatos, c, nombre, texto_proc)[:3]
+        candidatos = candidatos_clase(indice, c, familias, reglas)
+        ranking = elegir_distintas(indice, ordenar_candidatos(indice, candidatos, c, nombre, texto_proc, para_ninos))
         prods = [_ficha(indice.productos[i], s) for s, i in ranking]
         items.append({"item": nombre, "codigo": c, "estado": "LO TENEMOS" if candidatos else "NO LO MANEJAMOS",
                       "fichas_en_linea": len(candidatos), "productos": prods})
         for s, i in ranking:
             sugeridos.setdefault(i, s)
     lineas = [f for f in lectura_rapida(proceso, indice) if f["tipo"] != "UNSPSC"]  # los códigos ya van en items
+    def sugerible(i: int) -> bool:  # un libro solo si el objeto habla de libros; lo infantil, solo si es para niños
+        return (menciona_libros or not indice.libro[i]) and (para_ninos or not indice.infantil[i])
+
     for f in lineas:  # productos nombrados tal cual en el objeto: los más seguros
         if f["tipo"] == "NOMBRADO":
             for i in f["_idx"]:
-                sugeridos[i] = 1.0
-    # Productos cuyo sustantivo núcleo (poco común) aparece en el objeto: "colchonetas" → fichas de colchoneta
+                # y con su palabra núcleo entera en el texto: "parque infantil" no nombra el juego "parqués"
+                if sugerible(i) and indice.nucleo[i] not in NUCLEO_AMBIGUO and encaja(indice.nucleo[i], palabras_proc):
+                    sugeridos[i] = 1.0
+    # Productos cuyo sustantivo núcleo (poco común) aparece entero en el objeto: "colchonetas" → colchoneta.
+    # Palabra entera, no raíz: "secretaría" no trae "Secretos de dinosaurios" ni "papelería" la "Papelera".
     for i, vs in enumerate(indice.variantes):
-        if vs and vs[0] and indice.peso(vs[0][0]) >= 3.0 and any(coincide(vs[0][0], u) for u in texto_proc):
+        nucleo = indice.nucleo[i]
+        if (vs and vs[0] and nucleo and nucleo not in NUCLEO_AMBIGUO and sugerible(i)
+                and indice.peso(vs[0][0]) >= 3.0 and encaja(nucleo, palabras_proc)):
             sugeridos[i] = max(sugeridos.get(i, 0), 0.5 + 0.5 * indice.cobertura_en(texto_proc, vs[0]))
     total = len(items)
     tenemos = sum(it["estado"] == "LO TENEMOS" for it in items)
@@ -503,7 +648,8 @@ def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]]) -> 
         partes.append("Sin códigos UNSPSC; el objeto nombra: " + ", ".join(nombra[:4]))
     else:
         partes.append("Sin códigos UNSPSC ni líneas del catálogo en el objeto")
-    orden = sorted(sugeridos.items(), key=lambda x: -x[1])[:12]
+    orden = [(i, s) for s, i in elegir_distintas(indice, sorted(((s, i) for i, s in sugeridos.items()),
+                                                                 key=lambda x: -x[0]), maximo=12)]
     return {
         "proceso_id": proceso.get("id"),
         "veredicto": veredicto,
@@ -564,6 +710,7 @@ def actualizar(db, ids: list[int] | None = None, forzar: bool = False, tabla: st
     productos = cargar_catalogo()
     indice = Indice.construir(productos)
     familias = familias_por_producto(productos)
+    reglas = fichas_por_clase()
     version = huella_catalogo()
     if ids is None:
         ids = ids_a_cotejar(db, tabla)
@@ -580,7 +727,7 @@ def actualizar(db, ids: list[int] | None = None, forzar: bool = False, tabla: st
         for p in db.leer(tabla, {"select": conf["columnas"], "id": f"in.({lote})"}):
             if tabla == "contratos":  # el objeto del contrato hace las veces del nombre del proceso
                 p = {**p, "nombre": p.get("objeto")}
-            r = cotejar_proceso(p, indice, familias)
+            r = cotejar_proceso(p, indice, familias, reglas)
             r[clave] = r.pop("proceso_id")
             filas.append({**r, "catalogo_version": version, "actualizado": datetime.now(timezone.utc).isoformat()})
     if filas:

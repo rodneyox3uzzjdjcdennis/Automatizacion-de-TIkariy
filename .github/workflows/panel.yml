@@ -31,10 +31,10 @@ jobs:
       SUPABASE_URL: https://ejemplo.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_no_es_real_000000
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: panel/.nvmrc
           cache: npm

@@ -1,0 +1,169 @@
+# Qué fichas del catálogo le sirven a cada categoría UNSPSC que pide un proceso.
+#
+# El cotejo (radar/cotejo.py) solo sugiere fichas cuyo nombre o elemento análogo contiene alguna de estas
+# palabras. Si ninguna ficha encaja, la categoría cuenta como "no lo manejamos", aunque su familia esté en
+# config/catalogo_unspsc.yaml: tener la línea no basta si no hay un producto de ese tipo.
+# Ejemplo: "Uniformes" cae en la familia Ropa (kits FAMI), pero ninguna ficha es un uniforme.
+#
+# Claves: clase (6 dígitos) o familia (4). Manda la clase y, si no está, la familia. Si no está ninguna
+# de las dos, se usa la regla de familias de siempre.
+# Palabras: sin tildes y en minúscula. Valen el singular y el plural ("silla" encuentra "sillas"; "lapiz",
+# "lapices"). Una palabra que termina en * vale como comienzo ("acuarel*" → acuarela, acuarelas).
+# Con espacios es una frase exacta ("parque infantil", para no confundir con el juego "parqués").
+# Una lista vacía [] dice que no manejamos nada de esa clase.
+
+clases:
+  # --- Papelería -------------------------------------------------------------------------------
+  "141115": [papel, block, resma]                                    # Papel de imprenta y de escribir
+  "141116": [papel, cartulina, foami, celofan, block]                 # Papel fantasía
+  "441216": [tijera, tajalapiz, sacapunta*, pegante, colbon, pegamento, cinta, regla, grapadora, cosedora,
+             perforadora, clip, borrador, plastilina]                # Suministros de escritorio
+  "441217": [lapiz, lapicero, boligrafo, color, colores, marcador, crayola, crayon, crayones, resaltador,
+             carboncillo, tiza, tizas]                                # Instrumentos de escritura
+  "441218": [borrador, corrector]                                     # Medios de corrección
+
+  # --- Arte y manualidades (6012) --------------------------------------------------------------
+  "6012": [acuarel*, vinilo, pincel, pintura, plastilina, greda, arcilla, tempera, cartulina, papel, block,
+           tela, telas, paleta, carboncillo, tiza, crayon, crayones, lienzo, foami, tijera, pegante]
+  "601213": [tijera]                                                  # Productos de corte
+  "601215": [lapiz, regla, carboncillo, pincel, paleta, compas]       # Utensilios de dibujo
+  "601217": []                                                        # Grabados
+  "601218": [acuarel*, vinilo, tempera, pintura, tinta]               # Tintas de dibujo e impresión
+  "601219": [tela, telas, fieltro, hilo, lana]                        # Decoración de telas y arte textil
+  "601227": []                                                        # Pinturas de esmalte
+  "601243": [plastilina, greda, arcilla]                              # Modelado y arcilla
+  "601245": [plastilina, greda, arcilla]                              # Escultura
+
+  # --- Material didáctico (6010): solo las clases que de verdad tenemos ------------------------
+  "6010": []
+  "601010": [regleta*, tangram, tamgram, bloques, balanza, domino, cubo, cubos]          # Kits de matemáticas
+  "601017": [rompecabezas, regleta*, tangram, tamgram, bloques, loteria, domino, encajable*, titere*,
+             figuras, balanza, cubo, cubos, torre, torres]                               # Recursos del profesor
+  "601023": [libro, libros, cuento, cuentos]                                             # Libros de lectura
+  "601024": [regleta*, tangram, tamgram, bloques, domino, cubo, cubos, balanza]          # Aprendizaje temprano de matemáticas
+  "601027": [rompecabezas, tangram, tamgram, bloques, encajable*, torre, torres, loteria] # Pensamiento lógico
+  "601030": [regleta*]                                                                   # Fracciones (regletas)
+  "601031": [tangram, tamgram, bloques, cubo, cubos]                                     # Geometría
+
+  # --- Decoración del aula (6011) --------------------------------------------------------------
+  "6011": []
+  "601114": [manguera, moviles]                                      # Decoraciones especiales (móviles colgantes)
+
+  # --- Instrumentos musicales (6013) -----------------------------------------------------------
+  "6013": [guitarra, flauta, bombo, tiple, tambor, redoblante, saxofon, sausofono, violin, viola, xilofono,
+           guacharaca, pandereta, tambora, metalofono, contrabajo, violonchelo, pandero, maracon, claves,
+           carrillon, maracas, timbal, platillos, clarinete, corno, eufonio, melofono, trompeta, trombon,
+           bandola, acordeon, charango, triangulo, teclado, bajo, quena, guiro, gaitas, gaita, bongo, congas,
+           bateria, cencerro, quiribillo, chucho, raspador, campanas, kokirico, multitom, sonajero, tubos]
+  "601310": [teclado, acordeon, xilofono, metalofono, carrillon]                         # Teclado
+  "601311": [trompeta, trombon, eufonio, melofono, corno, tuba, sausofono, bombardino]   # Metal (vientos)
+  "601312": [flauta, clarinete, saxofon, quena, gaita, gaitas, flauta*]                  # Viento de madera
+  "601313": [guitarra, tiple, violin, viola, contrabajo, violonchelo, bandola, charango, bajo]  # Cuerda
+  "601314": [bombo, tambor, tambora, redoblante, timbal, platillos, pandereta, pandero, maracas, maracon,
+             claves, guacharaca, guiro, bongo, congas, bateria, cencerro, triangulo, quiribillo, chucho,
+             raspador, campanas, kokirico, multitom, xilofono, metalofono, carrillon]      # Percusión
+  "601315": [atril, correa, encordado, baqueta*, cuerdas, boquilla, estuche]               # Piezas y accesorios
+  "601316": [instrumentos, kit]                                                          # Sets de instrumentos
+  "601317": [sonajero, huevos, palo, tubos, raspador]                                    # Sonidos alternativos
+  "601318": [atril, amplificador, microfono, mixer, cabina]                              # Accesorios de música y danza
+
+  # --- Juguetes y juegos (6014) ----------------------------------------------------------------
+  "601410": [figuras, munecas, muneca, carrito, camion, titere*, dinosaurios, animales, animal, casa,
+             cocina, sonajero, pelota, pelotas, rompecabezas, bloques, encajable*, correpasillo, torre,
+             cubo, juguete*, marioneta*, peluche*]                                       # Juguetes
+  "601411": [domino, loteria, uno, parques, dados, crucigrama, rompecabezas, ajedrez, damas, mimica,
+             bloques, tangram, tamgram, posiciones, memoria]                              # Juegos de mesa
+  "601412": [aros, hula, pelota, pelotas, balon, balones, tunel, cuerda, colchoneta, gimnasio, rodillo,
+             parque infantil, flotador, carpa, tepee, correpasillo, conos, frisbee]                # Juegos activos
+  "601413": [bloques, construccion, encajable*, torre, torres, regleta*, engranaje*, ensamble*]  # Construcción
+  "601414": [titere*, marioneta*, teatrino, disfraz*]                                     # Representación teatral
+
+  # --- Deportes --------------------------------------------------------------------------------
+  "491615": [balon, pelota, pelotas, petos, conos, estacas, platillos, tablero, arco, red, malla, bomba]
+  "491616": [balon, pelota, raqueta, red, malla, tablero]             # Raqueta y pista
+  "491617": [cronometro, bastones, platillos, conos, testigo, valla*] # Pista
+  "4917": [colchoneta, cuerda, aros, hula, bastones, balon]
+  "491716": [guante*, costal*, careta*]                               # Boxeo
+  "4920": [colchoneta, cuerda, aros, hula, bastones, escaleras, conos, pelota, balon, step]
+  "4921": [colchoneta, cuerda, aros, hula, bastones, conos, balon, pelota, frisbee, petos]
+  "492215": [petos, conos, platillos, agujas, bomba, tula, silbato, cronometro, estacas, escaleras, bastones,
+             cuerda, hula, aros]                                       # Accesorios para deporte
+  "492415": [parque infantil, columpio, rodadero, balancin, gimnasio, tunel, casa infantil]  # Parques infantiles
+
+  # --- Mobiliario --------------------------------------------------------------------------------
+  "5610": [silla, mesa, escritorio, estante, estanteria, biblioteca, archivador, mueble, banco, butaco, meson,
+           sofa, modulo, casillero, cuna, cama, tandem, revistero, perchero, biombo, cubiculo, banquito*, grada]
+  "561016": [banco, banca]                                            # Muebles para exterior
+  "561017": [escritorio, silla, archivador, mesa, modulo, estanteria, butaco, tandem, mueble, casillero,
+             perchero]                                                 # Muebles de oficina
+  "561018": [cuna, cambiador, silla, mesa, banquito*, mueble, colchoneta, corral]          # Muebles de bebé y niño
+  "561019": []                                                        # Piezas de mobiliario
+  "561121": [silla, butaco, banco, sofa, tandem, banquito*, puff]     # Asientos
+  "5612": [silla, mesa, meson, pupitre, tablero, estanteria, estante, mueble, casillero, butaco, escritorio,
+           biblioteca, revistero, modulo, cubiculo, tandem, biombo, archivador, camilla]
+  "561210": [biblioteca, estante, estanteria, revistero, modulo, mueble, mesa, silla, cubiculo, butaco, sofa]
+  "561212": [camilla, botiquin]                                       # Primeros auxilios
+  "561214": [silla, mesa, butaco, banco, meson]                       # Cafetería y comedor
+  "561215": [silla, mesa, pupitre, tablero, meson, estanteria, mueble, casillero, butaco, escritorio]  # Aula
+  "561216": [colchoneta, cuna, tapete, cojines, mueble, estante]      # Descanso en guardería
+  "561217": [estante, estanteria, mueble, biblioteca, casillero, modulo]                  # Almacenamiento de aula
+  "561218": [mesa, meson, silla, butaco, tablero, estanteria]         # Aulas vocacionales
+
+  # --- Cocina y comedor --------------------------------------------------------------------------
+  "481015": [estufa, horno, freidor, marmita, olla, caldero, sarten, paila, olleta]        # Cocinar o calentar
+  "481016": [licuadora, procesador, balanza, gramera, rallador, molinillo, macerador]      # Preparado de alimentos
+  "481017": []                                                        # Máquinas dispensadoras
+  "481018": [olla, cuchara, cucharas, cucharon, espumadera, coladores, colador, cuchillo, cuchillos, pinza,
+             rallador, macerador, molinillo, tenedor, bandeja, recipiente, jarra, tijeras, balanza, gramera,
+             termometro, caldero, sarten, paila, olleta, moldes, platero]               # Menaje y utensilios
+  "481019": [tazas, taza, vajilla, plato, jarra]                      # Tazas para servicio de mesa
+  "481020": [mesa, silla, butaco, banco, meson]                       # Mobiliario de restaurante
+  "481021": [recipiente, nevera, congelador, canasta*, estiba*]       # Almacenamiento
+  "5215": [olla, cuchara, cucharas, cucharon, espumadera, coladores, cuchillo, cuchillos, pinza, rallador,
+           tenedor, bandeja, recipiente, jarra, caldero, sarten, paila, olleta, moldes, vajilla, tazas, platero]
+  "521515": []                                                        # Desechables
+  "521517": [cubiertos, cuchara, cucharas, tenedor, cuchillo, cuchillos]                  # Cubertería
+  "521518": [olla, caldero, sarten, paila, olleta]                    # Batería de cocina
+  "521519": [moldes, molde, bandeja]                                  # Hornear
+  "521520": [vajilla, plato, bandeja, recipiente, jarra, cuchara, cucharon, platero, ponchera, tazas, pinza]
+  "521521": [vaso*, jarra]                                            # Cristalería
+  "521522": [recipiente, platero, escurridor*]                        # Lavado y almacenamiento de platos
+  "5212": [toalla, sabana*, cobija, almohada, cobertor, tendido, colchon]
+  "521216": [mantel*]                                                 # Mantelería
+  "521217": [toalla]                                                  # Toallas
+
+  # --- Electrodomésticos y electrónica -----------------------------------------------------------
+  "521415": [licuadora, nevera, congelador, estufa, procesador, horno]                    # Electrodomésticos de cocina
+  "521416": [lavadora, secadora]                                      # Lavadoras
+  "521417": []                                                        # Aparatos de baño
+  "521418": [ventilador, calentador]                                  # Otros electrodomésticos
+  "5216": [televisor, reproductor, amplificador, cabina, parlante*, bafle*]
+  "521616": [soporte]                                                 # Accesorios audiovisuales
+  "4511": [televisor, reproductor, amplificador, cabina, microfono, mixer, parlante*, bafle*, megafono]
+  "451115": [atril, amplificador, cabina, microfono, mixer, parlante*, bafle*]           # Sistemas de sonido
+  "451116": [videobeam, telon]                                       # Proyectores (el "proyector de luz" es un juguete sensorial)
+  "4321": [computador, impresora]
+  "432115": [computador]                                              # Computadores
+  "432116": []                                                        # Accesorios de computador
+  "432117": []                                                        # Teclados, ratones…
+  "432118": []
+  "432119": []                                                        # Monitores
+  "432120": []
+  "432121": [impresora]                                               # Impresoras
+  "432122": []
+
+  # --- Aseo, emergencia, ropa y cuidado personal -------------------------------------------------
+  "471215": [balde, carro]                                            # Carritos de limpieza
+  "471217": [caneca, papelera, papeleras, punto]                      # Residuos
+  "471218": [balde, trapero, escoba]                                  # Equipo de limpieza
+  "4619": [extintor]
+  "461915": [extintor, senal*]
+  "4217": [botiquin, camilla, tabla, inmovilizador*, collarin]
+  "5310": [pijama, fular, primera, body, muda]                        # Ropa (kits de bebé)
+  "531027": []                                                        # Uniformes
+  "531029": [petos]                                                   # Prendas de deporte
+  "531030": []                                                        # Camisetas
+  "5313": [panales, panal, toalla]                                    # Cuidado personal (kits de bebé)
+  "531315": []                                                        # Dentales
+  "531316": [panales, panal, toalla]                                  # Baño y cuerpo
+  "5510": [libro, libros, cuento, cuentos, bitacora]                  # Medios impresos
