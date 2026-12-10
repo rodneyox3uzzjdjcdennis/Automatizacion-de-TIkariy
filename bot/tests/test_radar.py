@@ -128,6 +128,34 @@ class TestFiltro(unittest.TestCase):
         self.assertRelevante(proc("material didáctico", modalidad="Selección abreviada subasta inversa"))
         self.assertRelevante(proc("material didáctico", modalidad="Contratación Directa (Ley 1150 de 2007)"), False)
 
+    def test_rup(self):
+        # Tikariy no tiene RUP: selección abreviada y licitación quedan visibles pero en baja, con motivo.
+        base = self.f.evaluar(proc("material didáctico", modalidad="Mínima cuantía"), AHORA)
+        self.assertNotEqual(base.nivel, "baja")
+        self.assertNotIn("requiere_rup", base.coincidencias)
+        for m in ("Selección abreviada subasta inversa", "Selección Abreviada de Menor Cuantía (Ley 1150 de 2007)",
+                  "Subasta", "Licitación pública"):
+            r = self.f.evaluar(proc("material didáctico", modalidad=m, cierre="2026-12-02T10:00:00"), AHORA)
+            self.assertTrue(r.relevante, m)
+            self.assertEqual(r.nivel, "baja", m)
+            self.assertFalse(r.urgente, m)
+            self.assertTrue(r.coincidencias.get("requiere_rup"), m)
+            self.assertTrue(r.motivo.startswith("requiere RUP"), m)
+        # Contratos ya adjudicados (solo_tema): no aplica.
+        adj = self.f.evaluar(proc("material didáctico", modalidad="Licitación pública"), AHORA, solo_tema=True)
+        self.assertNotIn("requiere_rup", adj.coincidencias)
+        # Con RUP, nada cambia.
+        con_rup = Filtro({**PERFIL, "rup": {**PERFIL["rup"], "tiene": True}})
+        self.assertNotEqual(con_rup.evaluar(proc("material didáctico", modalidad="Licitación pública"), AHORA).nivel, "baja")
+
+    def test_tope_sin_rup(self):
+        # Hasta 100 M en las modalidades sin RUP; 70 M en las que lo exigen.
+        self.assertRelevante(proc("material didáctico", precio=95_000_000))
+        self.assertRelevante(proc("material didáctico", modalidad="Contratación régimen especial (con ofertas)", precio=95_000_000))
+        self.assertRelevante(proc("material didáctico", precio=101_000_000), False)
+        self.assertRelevante(proc("material didáctico", modalidad="Selección abreviada subasta inversa", precio=95_000_000), False)
+        self.assertRelevante(proc("material didáctico", modalidad="Selección abreviada subasta inversa", precio=65_000_000))
+
     def test_cuantia_y_cierre(self):
         self.assertRelevante(proc("material didáctico", precio=2_000_000), False)
         self.assertRelevante(proc("material didáctico", precio=5_000_000_000), False)

@@ -653,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     adjudicados = consultar_adjudicados(db, niveles, ahora - timedelta(days=7) if args.prueba else None)
     horas = horas_desde(db.ultima_corrida_ok(), datetime.now(timezone.utc))
     asunto, html, texto, csv_p, csv_a = armar(nuevos, pronto, dias, ahora, args.max, horas, adjudicados,
-                                              tope=perfil["cuantia"]["maximo"])
+                                              tope=max(perfil["cuantia"]["maximo"], perfil["cuantia"].get("maximo_sin_rup", 0)))
     adjuntos = [(f"presentables_{ahora:%Y-%m-%d}.csv", csv_p), (f"adjudicados_{ahora:%Y-%m-%d}.csv", csv_a)]
     if args.prueba:
         asunto = "[PRUEBA] " + asunto

@@ -4,7 +4,7 @@ import { exigirSesion } from "@/lib/auth";
 import { FUENTE, diasHasta, fecha, fechaHora, frase, instante, num, pesos, suavizar, textoCierre } from "@/lib/formato";
 import { NOMBRE_DOCUMENTO, ORDEN_DOCUMENTOS, requisitosHabituales } from "@/lib/requisitos";
 import {
-  Aviso, Chip, ChipEstado, ChipNivel, ChipVeredicto, Cifra, Cifras, Cobertura, Dato, Datos, EnlaceSecop, Encabezado, Seccion, Vacio, urlSegura,
+  Aviso, Chip, ChipEstado, ChipNivel, ChipRup, ChipVeredicto, Cifra, Cifras, Cobertura, Dato, Datos, EnlaceSecop, Encabezado, Seccion, Vacio, requiereRup, urlSegura,
 } from "@/components/ui";
 import { FormSeguimiento } from "@/components/formularios-seguimiento";
 
@@ -71,12 +71,19 @@ export default async function DetallePresentable({ params }: PageProps<"/present
 
       <div className="-mt-4 mb-6 flex flex-wrap gap-1.5">
         <ChipNivel nivel={a?.nivel} />
+        <ChipRup motivo={a?.motivo} />
         <ChipVeredicto veredicto={c?.veredicto} cobertura={c?.cobertura} />
         <ChipEstado estado={s?.estado_interno} />
         <Chip>{FUENTE[p.fuente] ?? p.fuente}</Chip>
         {a?.urgente && <Chip tono="naranja">Urgente</Chip>}
       </div>
 
+      {requiereRup(a?.motivo) && (
+        <Aviso tono="rojo">
+          <strong>Este proceso exige RUP y Tikariy no lo tiene.</strong> Es {p.modalidad?.toLowerCase()}: sin RUP la oferta se rechaza. Sirve para
+          ver precios y quién gana, no para presentarse.
+        </Aviso>
+      )}
       {(p.adjudicado || ["Cancelado", "Seleccionado"].includes(p.estado) || (d != null && d < 0)) && (
         <Aviso tono="rojo">
           Este proceso ya no está abierto ({p.adjudicado ? `adjudicado${p.proveedor_adjudicado ? ` a ${suavizar(p.proveedor_adjudicado)}` : ""}` : d != null && d < 0 ? "cerró" : p.estado.toLowerCase()}).

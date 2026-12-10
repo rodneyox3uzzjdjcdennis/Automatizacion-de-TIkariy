@@ -90,6 +90,15 @@ export function ChipContacto({ estado }: { estado?: string | null }) {
   return <Chip tono={tono}>{ESTADO_PROVEEDOR[e] ?? e}</Chip>;
 }
 
+/** El bot marca en el motivo los procesos que exigen RUP cuando Tikariy no lo tiene (bot/config/perfil.yaml). */
+export function requiereRup(motivo: string | null | undefined) {
+  return !!motivo && motivo.startsWith("requiere RUP");
+}
+
+export function ChipRup({ motivo }: { motivo?: string | null }) {
+  return requiereRup(motivo) ? <Chip tono="rojo">Requiere RUP</Chip> : null;
+}
+
 /** Pares etiqueta / valor en columnas. */
 export function Datos({ children, columnas = 3 }: { children: ReactNode; columnas?: 2 | 3 | 4 }) {
   const cols = columnas === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : columnas === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3";

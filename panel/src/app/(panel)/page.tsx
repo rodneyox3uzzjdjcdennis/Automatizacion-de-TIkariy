@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { exigirSesion } from "@/lib/auth";
+import { alertasDocumentos } from "@/lib/empresa";
 import { COLUMNAS_ADJUDICADO, haceDias, presentables, ultimasCorridas, type Adjudicado } from "@/lib/datos";
 import { ESTADO_INTERNO, diasHasta, fecha, hace, horasDesde, num, pesosCorto, suavizar, textoCierre } from "@/lib/formato";
 import { Aviso, ChipEstado, ChipNivel, ChipVeredicto, Cifra, Cifras, Encabezado, Seccion, Vacio } from "@/components/ui";
@@ -12,7 +13,7 @@ const fmtHoy = new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric
 export default async function Resumen() {
   const { supabase } = await exigirSesion();
 
-  const [lista, adj, corridas, seg] = await Promise.all([
+  const [lista, adj, corridas, seg, docs] = await Promise.all([
     presentables(supabase),
     supabase
       .from("v_adjudicados")
@@ -23,6 +24,7 @@ export default async function Resumen() {
       .limit(1000),
     ultimasCorridas(supabase, 30),
     supabase.from("seguimiento").select("estado_interno"),
+    alertasDocumentos(supabase),
   ]);
 
   const adjudicados = (adj.data ?? []) as unknown as Adjudicado[];
@@ -62,6 +64,12 @@ export default async function Resumen() {
 
       {horasRadar != null && horasRadar > 6 && (
         <Aviso tono="rojo">El radar no ha leído SECOP en {Math.floor(horasRadar)} horas. Revisa <Link href="/radar" className="font-semibold underline">Estado del radar</Link>.</Aviso>
+      )}
+      {docs.vencidos.length > 0 && (
+        <Aviso tono="rojo">
+          <strong>Documento vencido:</strong> {docs.vencidos.join(", ")}. Sácalo de nuevo antes de presentar una propuesta y súbelo en{" "}
+          <Link href="/empresa" className="font-semibold underline">Empresa</Link>.
+        </Aviso>
       )}
       {atrasoSecop2 > 0 && (
         <Aviso>

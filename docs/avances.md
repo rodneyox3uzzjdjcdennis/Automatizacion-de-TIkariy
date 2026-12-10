@@ -61,6 +61,20 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
 - Dos Excel adjuntos: `presentables_<fecha>.csv` y `adjudicados_<fecha>.csv`.
 - Migración `20261204000000_contratos_notificado.sql`: los contratos también tienen marca de "ya notificado". Los 3.504 de la carga inicial quedaron marcados.
 
+### 9. RUP, monto y pantalla Empresa (10/12/2026)
+- **Tikariy no tiene RUP.** El perfil tiene un bloque `rup` (`tiene: false`).
+  - Afecta a la selección abreviada (incluida la subasta inversa), la licitación y el concurso de méritos.
+  - Esos procesos quedan en la bandeja con el motivo "requiere RUP", pero en prioridad baja y sin urgencia: no salen en el boletín.
+  - En el panel aparece el chip rojo "Requiere RUP".
+- **Monto:** hasta **100 M** en las modalidades sin RUP (mínima cuantía, régimen especial y directa con ofertas). En las que exigen RUP sigue en 70 M.
+- **Comparación con Leadcitaciones** (495 alertas, del 23/09 al 10/12, solo SECOP II):
+  - Solo el 20 % es del tema según el filtro: alerta por palabras sueltas ("niños", "dotación", "ICBF").
+  - Desde el 01/12, el radar tenía 6 de sus 8 procesos del tema.
+- **Panel, pantalla Empresa:**
+  - Datos fijos de la empresa y documentos (RUT, Cámara de Comercio, cédula, certificación bancaria…).
+  - Aviso de vencimiento a los 30 días en Cámara de Comercio, certificación bancaria y parafiscales.
+  - Migración `20261210000000_empresa.sql`, ya aplicada.
+
 ## Pendientes
 
 1. **Aplicar la migración y subir todo** (diseño del boletín + confiabilidad) con commit + push. Después, enviar un boletín de prueba.

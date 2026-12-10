@@ -26,10 +26,11 @@ Anotar cuáles son **siempre iguales** y cuáles **cambian por proceso**:
 
 No se generan: se adjuntan tal cual al paquete.
 
-- [ ] RUT
-- [ ] Certificado de Cámara de Comercio (el más reciente)
-- [ ] RUP
-- [ ] Cédula del representante legal
+- [x] RUT
+- [x] Certificado de Cámara de Comercio (el más reciente; vence a los 30 días, se renueva por proceso)
+- ~~RUP~~: Tikariy no tiene RUP
+- [x] Cédula del representante legal
+- [x] Certificación bancaria
 - [ ] Certificaciones de experiencia o contratos anteriores ejecutados
 - [ ] Estados financieros (los piden en selección abreviada y licitación)
 
@@ -69,7 +70,6 @@ No se generan: se adjuntan tal cual al paquete.
 ## 6. Para comparar el radar → `4-leadcitaciones/`
 
 - [ ] Correos de Leadcitaciones de dos o tres semanas (exportados como .eml o PDF, o reenviados)
-- [ ] El RUP de la sección 2 también sirve para esto
 
 ## 7. Bloqueante aparte
 

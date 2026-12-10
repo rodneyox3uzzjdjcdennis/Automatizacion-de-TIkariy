@@ -62,10 +62,11 @@ class DBFalsa:
 
 
 class TestPresentables(unittest.TestCase):
-    def test_tope_70_millones(self):
+    def test_tope_por_modalidad(self):
+        # Sin RUP (mínima cuantía, por defecto en proc): hasta 100 M. Con RUP: 70 M (ver test_radar.test_tope_sin_rup).
         f = Filtro(PERFIL)
-        self.assertTrue(f.evaluar(proc("Dotación de material didáctico", 70_000_000), AHORA).relevante)
-        r = f.evaluar(proc("Dotación de material didáctico", 70_000_001), AHORA)
+        self.assertTrue(f.evaluar(proc("Dotación de material didáctico", 100_000_000), AHORA).relevante)
+        r = f.evaluar(proc("Dotación de material didáctico", 100_000_001), AHORA)
         self.assertFalse(r.relevante)
         self.assertIn("Cuantía fuera de rango", r.motivo)
         self.assertTrue(f.evaluar(proc("Dotación de material didáctico", 0), AHORA).relevante)   # sin precio: revisar

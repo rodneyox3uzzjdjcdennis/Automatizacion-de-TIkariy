@@ -31,10 +31,26 @@ modalidades:
     - Enajenación de bienes con subasta
     - Subasta de prueba
 
+# RUP (Registro Único de Proponentes). Tikariy NO lo tiene (10/12/2026).
+# Ley 1150 de 2007, art. 6: lo exigen la selección abreviada (incluida la subasta inversa), la
+# licitación y el concurso de méritos; no la mínima cuantía, la contratación directa ni el régimen especial.
+# Sin RUP, esos procesos siguen en la bandeja marcados "requiere RUP", pero en prioridad baja:
+# no salen en el boletín (que manda alta y media). Cuando Tikariy tenga RUP: tiene: true.
+rup:
+  tiene: false
+  exigen_si_contiene:
+    - seleccion abreviada
+    - subasta
+    - licitacion
+    - concurso de meritos
+
 # PRESENTABLES: procesos abiertos a los que Tikariy se puede presentar.
 cuantia:
   minimo: 5000000        # COP
   maximo: 70000000       # COP · tope de los presentables (antes 3.000 M; cambiado el 2026-12-03)
+  # Tope para las modalidades que NO exigen RUP (mínima cuantía, régimen especial y directa con
+  # ofertas): ahí Tikariy sí puede presentarse, así que se amplía (decidido el 2026-12-10).
+  maximo_sin_rup: 100000000
   # Si el proceso no trae precio (0 o vacío) no se descarta: se marca para revisar.
 
 # ADJUDICADOS: contratos ya firmados cuyo objeto es del perfil (cualquier monto).

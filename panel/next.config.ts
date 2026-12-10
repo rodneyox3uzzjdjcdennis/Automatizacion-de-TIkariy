@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
   // Cache Components prerenderiza un cascarón estático, que choca con la CSP por nonce y con datos por usuario.
   cacheComponents: false,
   poweredByHeader: false,
+  experimental: {
+    // Documentos de la empresa (hasta 8 MB, el límite del bucket) más el relleno del multipart.
+    serverActions: { bodySizeLimit: "9mb" },
+  },
   productionBrowserSourceMaps: false,
   turbopack: {
     rules: {

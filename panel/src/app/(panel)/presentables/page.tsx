@@ -3,7 +3,7 @@ import Link from "next/link";
 import { exigirSesion } from "@/lib/auth";
 import { limpiarBusqueda, param, presentables } from "@/lib/datos";
 import { ESTADO_INTERNO, FUENTE, diasHasta, fecha, num, pesos, pesosCorto, suavizar, textoCierre } from "@/lib/formato";
-import { ChipEstado, ChipNivel, ChipVeredicto, Encabezado, Vacio } from "@/components/ui";
+import { ChipEstado, ChipNivel, ChipRup, ChipVeredicto, Encabezado, Vacio } from "@/components/ui";
 import { Filtros } from "@/components/filtros";
 
 export const metadata: Metadata = { title: "Presentables" };
@@ -91,6 +91,7 @@ export default async function Presentables({ searchParams }: PageProps<"/present
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <ChipNivel nivel={p.nivel} />
+                      <ChipRup motivo={p.motivo} />
                       <ChipVeredicto veredicto={p.veredicto} cobertura={p.cobertura} />
                       {p.estado_interno !== "nuevo" && <ChipEstado estado={p.estado_interno} />}
                       {!p.notificado && <span className="rounded-full bg-morado px-2 py-0.5 text-[11px] font-bold text-white">Nuevo</span>}

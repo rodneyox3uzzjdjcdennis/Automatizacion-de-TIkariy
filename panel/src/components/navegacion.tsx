@@ -10,6 +10,7 @@ const SECCIONES = [
   { href: "/seguimiento", texto: "Seguimiento" },
   { href: "/competencia", texto: "Competencia" },
   { href: "/catalogo", texto: "Catálogo" },
+  { href: "/empresa", texto: "Empresa" },
   { href: "/radar", texto: "Estado del radar" },
 ];
 

@@ -77,11 +77,15 @@ class Filtro:
         mod = perfil["modalidades"]
         self.mod_excluir = [normalizar_texto(x) for x in mod["excluir_si_contiene"]]
         self.mod_salvo = [normalizar_texto(x) for x in mod.get("salvo_si_contiene", [])]
+        rup = perfil.get("rup") or {}
+        self.tiene_rup = bool(rup.get("tiene", True))
+        self.mod_rup = [normalizar_texto(x) for x in rup.get("exigen_si_contiene", [])]
         self.familias = {str(k) for k in perfil["unspsc_familias"].keys()}
         self.regiones = {normalizar_texto(r) for r in perfil["regiones"]["prioritarias"]}
         self.region_dura = bool(perfil["regiones"].get("filtro_duro"))
         self.cmin = perfil["cuantia"]["minimo"]
         self.cmax = perfil["cuantia"]["maximo"]
+        self.cmax_sin_rup = perfil["cuantia"].get("maximo_sin_rup", self.cmax)
         self.dias_urgente = perfil["cierre"]["dias_urgente"]
         self.pts = perfil["puntaje"]
 
@@ -93,6 +97,14 @@ class Filtro:
         if any(x in m for x in self.mod_excluir):
             return not any(s in m for s in self.mod_salvo)
         return False
+
+    def exige_rup(self, modalidad: str | None) -> bool:
+        m = normalizar_texto(modalidad)
+        return bool(m) and any(x in m for x in self.mod_rup)
+
+    def tope(self, modalidad: str | None) -> int:
+        """Monto máximo según la modalidad: más alto donde no se exige RUP."""
+        return self.cmax if self.exige_rup(modalidad) else self.cmax_sin_rup
 
     def familias_coincidentes(self, proc: dict) -> list[str]:
         codigos = [proc.get("unspsc_principal")] + list(proc.get("unspsc_adicionales") or [])
@@ -112,6 +124,7 @@ class Filtro:
         fam = self.familias_coincidentes(proc)
         region = normalizar_texto(proc.get("departamento")) in self.regiones
         precio = proc.get("precio_base") or 0
+        cmax = self.tope(proc.get("modalidad"))
 
         cierre = proc.get("fecha_cierre")
         cierre_dt = datetime.fromisoformat(cierre) if cierre else None
@@ -129,7 +142,7 @@ class Filtro:
                 return descartar(f"Modalidad excluida: {proc.get('modalidad')}")
             if cierre_dt and cierre_dt < ahora:
                 return descartar("Proceso ya cerrado")
-            if precio and not (self.cmin <= precio <= self.cmax):
+            if precio and not (self.cmin <= precio <= cmax):
                 return descartar(f"Cuantía fuera de rango: ${precio:,.0f}".replace(",", "."))
             if self.region_dura and not region:
                 return descartar("Fuera de las regiones prioritarias")
@@ -160,7 +173,7 @@ class Filtro:
             razones.append("UNSPSC " + ", ".join(fam))
         if region:
             pts += self.pts["region_prioritaria"]
-        if precio and self.cmin <= precio <= self.cmax and not solo_tema:
+        if precio and self.cmin <= precio <= cmax and not solo_tema:
             pts += self.pts["cuantia_en_rango"]
         if exc:
             pts += self.pts["penalizacion_exclusion"]
@@ -171,4 +184,9 @@ class Filtro:
 
         nivel = ("alta" if pts >= self.pts["umbral_alta"]
                  else "media" if pts >= self.pts["umbral_media"] else "baja")
+        # 4. Sin RUP no se puede presentar: queda visible, pero en baja (fuera del boletín) y sin urgencia.
+        if not solo_tema and not self.tiene_rup and self.exige_rup(proc.get("modalidad")):
+            coinc["requiere_rup"] = True
+            razones.insert(0, "requiere RUP y Tikariy no lo tiene")
+            nivel, urgente = "baja", False
         return Resultado(True, pts, nivel, "; ".join(razones), urgente, coinc)
