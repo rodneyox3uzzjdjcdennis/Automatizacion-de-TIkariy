@@ -256,6 +256,9 @@ def main(argv: list[str] | None = None) -> int:
         if not db:
             ap.error("--revalidar necesita Supabase (no se puede con --sin-db)")
         # No se registra en `corridas`: esa tabla mide la salud de la lectura normal (alerta de 6 h).
+        # Pero sí el perfil: analisis.perfil_version apunta a perfiles, y si perfil.yaml cambió y la
+        # revalidación corre antes que el radar, la versión nueva aún no existe (error 23503).
+        db.guardar_perfil(version, perfil)
         stats = revalidar(db, filtro, version, ahora)
         log.info("Revalidación: %s", json.dumps(stats, ensure_ascii=False))
         if os.getenv("GITHUB_STEP_SUMMARY"):
