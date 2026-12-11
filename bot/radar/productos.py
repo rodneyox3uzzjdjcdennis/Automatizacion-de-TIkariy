@@ -3,6 +3,7 @@
 Uso:
   python -m radar.productos --extraer     # lee productos/*.pdf y escribe productos/catalogo.json
   python -m radar.productos --cargar      # sube productos/catalogo.json a la tabla `productos` de Supabase
+  python -m radar.productos --tienda      # relee la tienda de tikariy.co y la suma al catálogo (a mano, cuando cambie)
 
 Formatos reconocidos (por contenido, no por nombre de archivo):
   · Fichas ICBF A*.G10.PP ("FICHA TÉCNICA No. N" + campos con etiqueta)
@@ -11,6 +12,10 @@ Formatos reconocidos (por contenido, no por nombre de archivo):
   · Kits HCB FAMI BienVenir (cantidad + ELEMENTO + especificación)
   · Libros especializados primera infancia (No. / Título / Autor / Editorial por edad)
 Un PDF que no encaja (p. ej. un pliego) queda registrado en `documentos_sin_catalogo`.
+
+Además de los PDF, el catálogo lleva los productos propios de la tienda de tikariy.co ("Tikariy · Tienda"):
+se leen de los datos estructurados (schema.org Product) de cada página del sitemap y se guardan en
+productos/tienda_tikariy.json, para que --extraer los vuelva a sumar sin pedir el sitio otra vez.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ log = logging.getLogger("radar.productos")
 RAIZ = Path(__file__).resolve().parent.parent
 CARPETA = RAIZ / "productos"
 CATALOGO = CARPETA / "catalogo.json"
+TIENDA = CARPETA / "tienda_tikariy.json"     # copia de la tienda de tikariy.co (la escribe --tienda)
 INDICE_CSV = CARPETA / "catalogo_indice.csv"  # una línea por producto, sin texto largo: para mirar o buscar rápido
 COLUMNAS_INDICE = ("catalogo", "fuente", "codigo_ficha", "nombre", "elemento_analogo", "categoria", "clasificacion",
                    "unspsc", "vida_util", "archivo", "pagina")
@@ -499,6 +505,121 @@ def deduplicar_codigos(productos: list[dict]) -> list[dict]:
     return productos
 
 
+# ---------------------------------------------------------------------------------------------
+# Tienda de tikariy.co
+# ---------------------------------------------------------------------------------------------
+SITEMAP_TIENDA = "https://tikariy.co/sitemap.xml"
+FUENTE_TIENDA, CATALOGO_TIENDA = "TIKARIY-TIENDA", "Tikariy · Tienda"
+
+# Línea de cada producto de la tienda (el sitio no publica la categoría). Gana la primera que encaja,
+# sobre el nombre sin tildes; los MIN… son Mini Arco. Las líneas dan las familias UNSPSC
+# (config/catalogo_unspsc.yaml) y salen en el panel.
+LINEAS_TIENDA = [
+    ("Emergencia", r"extintor|botiquin|camilla|tabla espinal|megafono|linterna|cuerda de evacuacion"),
+    ("Musicales", r"tambor|maraca|claves|caja china|palo de lluvia|guiro|pander|xilofono|triangulo|sonajero|"
+                  r"campanas|flauta|maracatan|oceano|gallina|\brana\b|pajaro carpintero"),
+    ("Juego simbólico y ludoteca", r"disfra|titere|teatrino|juego de cocina|set de cocina|mercado|medico|"
+                                   r"herramienta|vestuario|de vestir|muneca|peluche|traje|\bbata\b|antifaz|corona|"
+                                   r"gafas|peluca|maquillaje|tutu|fiesta|collar|diadema|explorador|granja|caballito|"
+                                   r"frutas|juguete"),
+    ("Juegos de mesa", r"domino|ajedrez|cartas|bingo|jenga|genius|cranium|rummy|twister|astucia|tangram|soma"),
+    ("Psicomotor y deportivos", r"espuma|psicomot|polimotor|\baros?\b|balon|pelota|saltarin|tunel|paracaidas|"
+                                r"coordinacion|colchoneta de texturas|tapete|pimpon|correpasillo|empuje|arrastre|"
+                                r"punteria|hula|bomba para inflar"),
+    ("Didácticos", r"rompecabeza|bloque|encaj|enhebrar|ensarte|encadenable|prisma|cubo|construccion|armable|"
+                   r"logico|habilidad|pesos|percepcion|movil|espejo|experimento|tablero|guante|telas|plataforma|"
+                   r"armatodo|agua y arena|mesa de luz"),
+    ("Mobiliario y descanso", r"cama|cuna|nido|silla|mesa|mueble|estante|perchero|casillero|archivador|escritorio|"
+                              r"cambiador|hamaca|colchoneta|sabana|cobija|borde|puff|grada|levantapies|carpa|"
+                              r"caja plastica|canasta|estiba|bacinilla|cojin"),
+    ("Cocina y menaje", r"olla|caldero|paila|sarten|cuchar|cubierto|estufa|nevera|congelador|refrigeracion|"
+                        r"licuadora|procesador|balanza de alimento|gramera|termometro|jarra|platero|ponchera cocina|"
+                        r"recipiente|bandeja|espumadera|colador|taza|cuchillo|tablas? para picar|tazon|macerador|"
+                        r"molde|molinillo|pala para torta|pinza|rallador|tenedor|tijeras para cocina|vajilla|"
+                        r"plato|vaso|babero|tarros|olleta"),
+    ("Aseo", r"caneca|balde|papelera|ponchera|punto ecologico|toalla"),
+    ("Equipos y salud", r"reproductor|\btv\b|televisor|ventilador|lavadora|balanza|infantometro|tallimetro|soporte"),
+]
+
+
+def linea_tienda(sku: str, nombre: str) -> str:
+    if (sku or "").upper().startswith("MIN"):
+        return "Mini Arco"
+    n = normalizar(nombre)
+    return next((linea for linea, patron in LINEAS_TIENDA if re.search(patron, n)), "Otros")
+
+
+def ficha_tienda(producto: dict, url: str) -> dict:
+    """Un producto schema.org de tikariy.co con la forma de las fichas del catálogo."""
+    oferta = producto.get("offers") or {}
+    if isinstance(oferta, list):
+        oferta = oferta[0] if oferta else {}
+    sku = str(producto.get("sku") or "").strip() or url.rstrip("/").rsplit("/", 1)[-1]
+    nombre = " ".join(str(producto.get("name") or "").split())
+    descripcion = " ".join(str(producto.get("description") or "").split()) or None
+    linea = linea_tienda(sku, nombre)
+    disponible = str(oferta.get("availability") or "").rsplit("/", 1)[-1] or None
+    especificaciones = {"Referencia": sku, "Enlace": url,
+                        "Precio público": oferta.get("price"), "Disponibilidad": disponible}
+    return {
+        "fuente": FUENTE_TIENDA, "catalogo": CATALOGO_TIENDA, "archivo": "tikariy.co", "pagina": None,
+        "codigo_ficha": sku, "nombre": nombre, "elemento_analogo": None, "segmento": linea,
+        "categoria_general": None, "categoria": linea, "clasificacion": None, "clase_bien": None, "unspsc": None,
+        "descripcion": descripcion, "especificaciones": {k: v for k, v in especificaciones.items() if v not in (None, "")},
+        "requerimientos": None, "unidad_medida": None, "vida_util": None,
+        "texto": " ".join(filter(None, [nombre, descripcion])),
+    }
+
+
+def productos_de_pagina(pagina: str) -> list[dict]:
+    """Bloques schema.org de tipo Product de una página."""
+    salida = []
+    for bloque in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', pagina, re.S):
+        try:
+            datos = json.loads(bloque)
+        except ValueError:
+            continue
+        for d in datos if isinstance(datos, list) else [datos]:
+            if isinstance(d, dict) and d.get("@type") == "Product" and d.get("name"):
+                salida.append(d)
+    return salida
+
+
+def leer_tienda(pausa: float = 0.4) -> list[dict]:
+    """Recorre las páginas de producto del sitemap de tikariy.co (sitio público, sin la /api/ que robots.txt
+    excluye) y devuelve sus fichas."""
+    import time
+    import requests
+    s = requests.Session()
+    s.headers["User-Agent"] = "Mozilla/5.0 (compatible; RadarTikariy/1.0)"
+    r = s.get(SITEMAP_TIENDA, timeout=60)
+    r.raise_for_status()
+    urls = list(dict.fromkeys(re.findall(r"<loc>(https://tikariy\.co/store/product/[^<]+)</loc>", r.text)))
+    fichas_tienda, fallidas = [], []
+    for url in urls:
+        try:
+            pagina = s.get(url, timeout=60)
+            pagina.raise_for_status()
+            fichas_tienda += [ficha_tienda(p, url) for p in productos_de_pagina(pagina.text)[:1]]
+        except Exception as e:  # una página caída no frena el resto
+            fallidas.append(url)
+            log.warning("No se pudo leer %s: %s", url, e)
+        time.sleep(pausa)
+    log.info("Tienda: %s productos de %s páginas (%s fallidas)", len(fichas_tienda), len(urls), len(fallidas))
+    if len(fallidas) > len(urls) / 4:
+        raise RuntimeError(f"Fallaron {len(fallidas)} de {len(urls)} páginas de la tienda: no se actualiza")
+    return fichas_tienda
+
+
+def cargar_tienda(ruta: Path = TIENDA) -> list[dict]:
+    return json.loads(ruta.read_text(encoding="utf-8"))["productos"] if ruta.exists() else []
+
+
+def con_tienda(productos: list[dict], tienda: list[dict]) -> list[dict]:
+    """Catálogo con la tienda al final, reemplazando la versión anterior de la tienda."""
+    return deduplicar_codigos([p for p in productos if p["fuente"] != FUENTE_TIENDA] + tienda)
+
+
 def extraer(carpeta: Path = CARPETA) -> dict:
     productos, sin_catalogo, hashes = [], [], {}
     for pdf in sorted(carpeta.glob("*.pdf"), key=lambda p: p.name.lower()):
@@ -528,7 +649,7 @@ def extraer(carpeta: Path = CARPETA) -> dict:
         nuevos = [p for p in nuevos if p["nombre"]]
         log.info("%s → %s (%s productos)", pdf.name, formato, len(nuevos))
         productos.extend(nuevos)
-    return {"productos": deduplicar_codigos(productos), "documentos_sin_catalogo": sin_catalogo}
+    return {"productos": con_tienda(deduplicar_codigos(productos), cargar_tienda()), "documentos_sin_catalogo": sin_catalogo}
 
 
 def resumen(catalogo: dict) -> str:
@@ -554,9 +675,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Catálogo de productos de Tikariy")
     ap.add_argument("--extraer", action="store_true", help="Leer productos/*.pdf y escribir productos/catalogo.json")
     ap.add_argument("--cargar", action="store_true", help="Subir productos/catalogo.json a Supabase")
+    ap.add_argument("--tienda", action="store_true",
+                    help="Releer la tienda de tikariy.co y sumarla a productos/catalogo.json (sin releer los PDF)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if not (args.extraer or args.cargar):
+    if not (args.extraer or args.cargar or args.tienda):
         ap.print_help()
         return 1
     if args.extraer:
@@ -564,6 +687,15 @@ def main(argv: list[str] | None = None) -> int:
         CATALOGO.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
         escribir_indice(cat["productos"])
         print(f"Catálogo escrito en {CATALOGO}\nÍndice: {INDICE_CSV}\n{resumen(cat)}")
+    if args.tienda:
+        tienda = leer_tienda()
+        TIENDA.write_text(json.dumps({"fuente": SITEMAP_TIENDA, "productos": tienda}, ensure_ascii=False, indent=1),
+                          encoding="utf-8")
+        cat = json.loads(CATALOGO.read_text(encoding="utf-8"))
+        cat["productos"] = con_tienda(cat["productos"], tienda)
+        CATALOGO.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
+        escribir_indice(cat["productos"])
+        print(f"Tienda: {len(tienda)} productos en {TIENDA}\n{resumen(cat)}")
     if args.cargar:
         from radar.supabase_db import Supabase
         db = Supabase()

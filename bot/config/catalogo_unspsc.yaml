@@ -113,3 +113,68 @@ lineas:
     segmento: "formacion integral"
     familias:
       "6010": Materiales didácticos profesionales y de desarrollo
+
+  # --- Tienda de tikariy.co (productos propios; la línea sale de radar/productos.py LINEAS_TIENDA) ---
+  - catalogo: "Tikariy · Tienda"
+    categoria: "mini arco"
+    # Cartillas y tableros Mini Arco: material didáctico impreso que Tikariy vende (no es imprenta).
+    familias:
+      "6010": Materiales didácticos profesionales y de desarrollo
+      "5510": Medios impresos
+  - catalogo: "Tikariy · Tienda"
+    categoria: "musicales"
+    familias:
+      "6013": Instrumentos musicales, piezas y accesorios
+  - catalogo: "Tikariy · Tienda"
+    categoria: "psicomotor y deportivos"
+    familias:
+      "4917": Equipos de gimnasia y boxeo
+      "4920": Equipo para entrenamiento físico
+      "4922": Equipo y accesorios para deportes
+      "492415": Equipo de parques infantiles
+      "6010": Materiales didácticos profesionales y de desarrollo
+  - catalogo: "Tikariy · Tienda"
+    categoria: "didacticos"
+    familias:
+      "6010": Materiales didácticos profesionales y de desarrollo
+      "6011": Decoraciones y suministros del aula
+      "6014": Juguetes y juegos
+  - catalogo: "Tikariy · Tienda"
+    categoria: "juego simbolico y ludoteca"
+    familias:
+      "6014": Juguetes y juegos
+      "6010": Materiales didácticos profesionales y de desarrollo
+  - catalogo: "Tikariy · Tienda"
+    categoria: "juegos de mesa"
+    familias:
+      "6014": Juguetes y juegos
+  - catalogo: "Tikariy · Tienda"
+    categoria: "mobiliario y descanso"
+    familias:
+      "5610": Muebles de alojamiento
+      "5612": Mobiliario institucional, escolar y educativo y accesorios
+      "561121": Asientos (sillas)
+      "5212": Ropa de cama, mantelerías, paños de cocina y toallas
+  - catalogo: "Tikariy · Tienda"
+    categoria: "cocina y menaje"
+    familias:
+      "5215": Utensilios de cocina domésticos
+      "4810": Equipos de servicios de alimentación para instituciones
+      "5214": Aparatos electrodomésticos
+  - catalogo: "Tikariy · Tienda"
+    categoria: "aseo"
+    familias:
+      "471215": Carritos y accesorios para limpieza
+      "471217": Envases y accesorios para residuos
+      "471218": Equipo de limpieza
+  - catalogo: "Tikariy · Tienda"
+    categoria: "equipos y salud"
+    familias:
+      "5216": Electrónica de consumo
+      "4511": Equipos de audio y video para presentación
+      "5214": Aparatos electrodomésticos
+  - catalogo: "Tikariy · Tienda"
+    categoria: "emergencia"
+    familias:
+      "4619": Protección contra incendios
+      "4217": Productos para los servicios médicos de urgencias y campo

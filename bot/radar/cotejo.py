@@ -98,7 +98,10 @@ _PREFIJOS = {"set", "juego", "juegos", "kit", "caja", "par", "pack", "paquete", 
 # "en el marco de", "bajo la modalidad"): no bastan para sugerir la ficha.
 NUCLEO_AMBIGUO = {"equipo", "equipos", "escritorio", "marco", "marcos", "bajo", "banco", "cambio", "cambios", "primera",
                   "modulo", "mueble", "muebles", "material", "materiales", "elemento", "elementos", "tabla",
-                  "punto", "cuentas", "torre", "figuras", "uno", "tubos", "palo", "soporte", "contenedor"}
+                  "punto", "cuentas", "torre", "figuras", "uno", "tubos", "palo", "soporte", "contenedor",
+                  # nombres de la tienda de tikariy.co que empiezan por una palabra genérica
+                  "accesorios", "accesorio", "caja", "cajas", "bolsa", "plataforma", "recipiente", "bandeja",
+                  "juego", "juegos", "set", "kit", "cubo", "mesa", "aros", "aro", "formacion", "fiesta"}
 
 
 def nucleo_nombre(nombre: str) -> str:
@@ -173,7 +176,8 @@ class Indice:
             texto_ficha = f"{nombre} {p.get('elemento_analogo') or ''}"
             # el texto completo va como un elemento más (empieza con espacio) para las frases de varias palabras
             ind.palabras.append(palabras(texto_ficha) | {" " + " ".join(re.findall(r"[a-zñ0-9]+", normalizar(texto_ficha))) + " "})
-            ind.nucleo.append(nucleo_nombre(nombre))
+            # Las cartillas Mini Arco se llaman por su tema ("Física 1 - Cartilla Mini Arco"): su producto es la cartilla.
+            ind.nucleo.append("cartilla" if re.search(r"\bcartilla", normalizar(nombre)) else nucleo_nombre(nombre))
             ind.libro.append(es_libro(p))
             ind.infantil.append(bool(_INFANTIL.search(normalizar(" ".join(filter(None, [
                 p["nombre"], p.get("clasificacion"), p.get("categoria"), p.get("catalogo")]))))))
@@ -459,7 +463,10 @@ def candidatos_clase(indice: "Indice", codigo: str, familias: list[set[str]],
         otras = [w for w in regla if w not in de_libros]
         indice.por_regla[clave] = [i for i in range(len(indice.productos))
                                    if any(encaja(w, indice.palabras[i]) for w in (de_libros if indice.libro[i] else otras))]
-    return sorted(exactos | set(indice.por_regla[clave]))
+    # Los productos de la tienda tienen nombres más genéricos ("Tijeras para cocina", "Accesorios para vestuario"):
+    # además de la palabra, su línea tiene que cubrir el código pedido.
+    return sorted(exactos | {i for i in indice.por_regla[clave]
+                             if not es_tienda(indice.productos[i]) or any(codigo.startswith(f) for f in familias[i])})
 
 
 def familias_por_producto(productos: list[dict], ruta: Path = MAPA_UNSPSC) -> list[set[str]]:
@@ -487,6 +494,16 @@ def huella_catalogo() -> str:
     for f in (CATALOGO, MAPA_UNSPSC, MAPA_FICHAS):
         h.update(f.read_bytes())
     return h.hexdigest()[:12]
+
+
+# Productos propios de la tienda de tikariy.co: van primero entre fichas parecidas (lo que Tikariy vende
+# de verdad, con su referencia), sin pasar por encima de una ficha que encaja claramente mejor.
+FUENTE_TIENDA = "TIKARIY-TIENDA"
+BONO_TIENDA = 0.05
+
+
+def es_tienda(p: dict) -> bool:
+    return p.get("fuente") == FUENTE_TIENDA
 
 
 def _ficha(p: dict, puntaje: float | None = None) -> dict:
@@ -565,8 +582,10 @@ def ordenar_candidatos(indice: Indice, candidatos: list[int], codigo: str, nombr
             s -= 0.4
         if para_ninos is False and indice.infantil[i]:                                # 5
             s -= 0.6
+        if es_tienda(p):                                                              # 6
+            s += BONO_TIENDA
         salida.append((round(s, 3), i))
-    salida.sort(key=lambda x: (-x[0], indice.productos[x[1]]["nombre"]))
+    salida.sort(key=lambda x: (-x[0], not es_tienda(indice.productos[x[1]]), indice.productos[x[1]]["nombre"]))
     return salida
 
 
@@ -649,7 +668,8 @@ def cotejar_proceso(proceso: dict, indice: Indice, familias: list[set[str]],
     else:
         partes.append("Sin códigos UNSPSC ni líneas del catálogo en el objeto")
     orden = [(i, s) for s, i in elegir_distintas(indice, sorted(((s, i) for i, s in sugeridos.items()),
-                                                                 key=lambda x: -x[0]), maximo=12)]
+                                                                 key=lambda x: (-x[0], not es_tienda(indice.productos[x[1]]))),
+                                                 maximo=12)]
     return {
         "proceso_id": proceso.get("id"),
         "veredicto": veredicto,
@@ -677,6 +697,8 @@ def fichas_para_tarjeta(cotejo: dict, maximo: int = 3) -> list[str]:
             if ronda < len(g):
                 nombre = " ".join(str(g[ronda].get("nombre") or "").split())
                 clave = normalizar(nombre)
+                if g[ronda].get("fuente") == FUENTE_TIENDA and g[ronda].get("codigo_ficha"):
+                    nombre = f"{nombre} ({g[ronda]['codigo_ficha']})"     # con la referencia de Tikariy
                 if nombre and clave not in vistos:
                     vistos.add(clave)
                     nombres.append(nombre)
