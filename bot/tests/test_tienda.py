@@ -41,6 +41,16 @@ class TestTienda(unittest.TestCase):
         self.assertEqual([p["nombre"] for p in P.con_tienda([icbf, vieja], [nueva])], ["Olla", "nueva"])
 
 
+class TestRepetidas(unittest.TestCase):
+    def test_quita_identicas_y_deja_las_del_mismo_nombre_con_otro_texto(self):
+        fichas = [{"fuente": "MEN-ANEXO1", "nombre": "PANDERO", "texto": "Pandero de 10 pulgadas"},
+                  {"fuente": "MEN-ANEXO1", "nombre": "PANDERO", "texto": "Pandero de 10 pulgadas"},
+                  {"fuente": "MEN-MANUAL-2015", "nombre": "Tablero", "texto": "Aula: tablero acrílico"},
+                  {"fuente": "MEN-MANUAL-2015", "nombre": "Tablero", "texto": "Sala docente: tablero de corcho"}]
+        self.assertEqual([f["texto"] for f in P.quitar_repetidas(fichas)],
+                         ["Pandero de 10 pulgadas", "Aula: tablero acrílico", "Sala docente: tablero de corcho"])
+
+
 class TestCotejoConTienda(unittest.TestCase):
     """La tienda tiene nombres genéricos: su línea tiene que cubrir lo que se pide."""
     productos = [

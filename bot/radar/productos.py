@@ -462,7 +462,8 @@ def parse_libros(doc, archivo: str) -> list[dict]:
                     if columnas[c] <= w[0] < columnas[c + 1]:
                         celdas[c] += " " + w[4]
             titulo, autor, editorial = (unir([c]) for c in celdas)
-            if not titulo or titulo == "Título":
+            # "• De 0 a 2 años" + encabezado de la tabla: el número del rango no es una fila de libro
+            if not titulo or "Título" in titulo.split():
                 continue
             edad = next((e for ye, e in reversed(edades) if ye < y), edad)
             num = next(w[4] for w in palabras if round(w[1]) == y and w[0] < columnas[0])
@@ -490,6 +491,19 @@ def detectar_formato(texto: str) -> str | None:
     if "LIBROS ESPECIALIZADOS" in texto:
         return "libros"
     return None
+
+
+def quitar_repetidas(productos: list[dict]) -> list[dict]:
+    """Fichas idénticas dentro de un mismo documento (el Anexo 1 del MEN repite los instrumentos musicales en
+    dos secciones): misma fuente, nombre y texto. Se deja la primera. Lo que solo comparte el nombre (el Manual
+    de Dotaciones pone "Tablero" en el aula, la sala docente y la biblioteca, con otra descripción) se conserva."""
+    vistos, salida = set(), []
+    for p in productos:
+        clave = (p["fuente"], normalizar(p["nombre"]), normalizar(p.get("texto")))
+        if clave not in vistos:
+            vistos.add(clave)
+            salida.append(p)
+    return salida
 
 
 def deduplicar_codigos(productos: list[dict]) -> list[dict]:
@@ -649,7 +663,8 @@ def extraer(carpeta: Path = CARPETA) -> dict:
         nuevos = [p for p in nuevos if p["nombre"]]
         log.info("%s → %s (%s productos)", pdf.name, formato, len(nuevos))
         productos.extend(nuevos)
-    return {"productos": con_tienda(deduplicar_codigos(productos), cargar_tienda()), "documentos_sin_catalogo": sin_catalogo}
+    productos = deduplicar_codigos(quitar_repetidas(productos))
+    return {"productos": con_tienda(productos, cargar_tienda()), "documentos_sin_catalogo": sin_catalogo}
 
 
 def resumen(catalogo: dict) -> str:
