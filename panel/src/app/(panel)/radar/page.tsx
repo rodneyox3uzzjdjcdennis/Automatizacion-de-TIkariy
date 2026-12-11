@@ -7,7 +7,7 @@ import { Aviso, Chip, Cifra, Cifras, Encabezado, Seccion, Vacio } from "@/compon
 export const metadata: Metadata = { title: "Estado del radar" };
 
 const EXTERNAS = [{ id: "ungm", nombre: "UNGM" }, { id: "oei", nombre: "OEI" }];
-const TIPO: Record<string, string> = { radar: "Lectura de SECOP y otras fuentes", adjudicados: "Adjudicados", boletin: "Boletín" };
+const TIPO: Record<string, string> = { radar: "Lectura de SECOP y otras fuentes", adjudicados: "Adjudicados", colegios: "Compras de colegios", boletin: "Boletín" };
 
 function resumen(c: Corrida) {
   const e = (c.estadisticas ?? {}) as Record<string, number | string | undefined>;
@@ -15,6 +15,7 @@ function resumen(c: Corrida) {
   if (c.tipo === "radar")
     return `${num(Number(e.total_leidos ?? 0))} leídos (SECOP II ${num(Number(e.secop2_leidos ?? 0))} · SECOP I ${num(Number(e.secop1_leidos ?? 0))} · UNGM ${num(Number(e.ungm_leidos ?? 0))} · OEI ${num(Number(e.oei_leidos ?? 0))}) · ${num(Number(e.relevantes ?? 0))} relevantes`;
   if (c.tipo === "adjudicados") return `${num(Number(e.leidos ?? e.total_leidos ?? 0))} leídos · ${num(Number(e.relevantes ?? e.guardados ?? 0))} relevantes`;
+  if (c.tipo === "colegios") return `${num(Number(e.leidos ?? 0))} leídas · ${num(Number(e.del_tema ?? 0))} del tema · ${num(Number(e.colegios ?? 0))} colegios`;
   if (c.tipo === "boletin") return `${num(Number(e.presentables ?? 0))} presentables nuevos · ${num(Number(e.cierran_pronto ?? 0))} cierran pronto · ${num(Number(e.adjudicados ?? 0))} adjudicados`;
   return "";
 }

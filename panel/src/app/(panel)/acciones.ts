@@ -73,3 +73,29 @@ export async function guardarContacto(_: EstadoGuardado, form: FormData): Promis
   revalidatePath("/competencia");
   return { ok: true, cuando: Date.now() };
 }
+
+// NIT de una entidad tal como lo trae SECOP II (solo dígitos).
+const esquemaColegio = z.object({
+  nit_entidad: z.string().trim().regex(/^\d{5,15}$/),
+  estado: z.enum(Object.keys(ESTADO_PROVEEDOR) as [string, ...string[]]),
+  notas: texto(4000),
+});
+
+export async function guardarContactoColegio(_: EstadoGuardado, form: FormData): Promise<EstadoGuardado> {
+  const { supabase, user } = await exigirSesion();
+  const datos = esquemaColegio.safeParse({
+    nit_entidad: form.get("nit_entidad"),
+    estado: form.get("estado"),
+    notas: form.get("notas") ?? "",
+  });
+  if (!datos.success) return { error: "Revisa los datos: hay un campo con un valor no válido." };
+
+  const { error } = await supabase
+    .from("seguimiento_colegios")
+    .upsert({ ...datos.data, actualizado: new Date().toISOString(), actualizado_por: user.id }, { onConflict: "nit_entidad" });
+  if (error) return { error: "No se pudo guardar. Intenta de nuevo." };
+
+  revalidatePath(`/colegios/${datos.data.nit_entidad}`);
+  revalidatePath("/colegios");
+  return { ok: true, cuando: Date.now() };
+}

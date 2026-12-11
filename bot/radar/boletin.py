@@ -525,9 +525,50 @@ def _csv_adjudicados(adjudicados: list[dict]) -> str:
     return salida.getvalue()
 
 
+def consultar_colegios(db, ahora: datetime, dias: int = 7) -> list[dict]:
+    """Compras de colegios por régimen especial (prioridad alta y media) publicadas en los últimos `dias`."""
+    desde = (ahora - timedelta(days=dias)).isoformat(timespec="seconds")
+    return db.leer("compras_colegios", {"select": "nit_entidad,entidad,departamento,precio_base",
+                                        "nivel": "in.(alta,media)", "fecha_publicacion": f"gte.{desde}"})
+
+
+def resumen_colegios(compras: list[dict], top: int = 3) -> dict:
+    """Colegios distintos, valor total y los que más compraron."""
+    por: dict[str, dict] = {}
+    for c in compras:
+        d = por.setdefault(c["nit_entidad"], {"entidad": c.get("entidad"), "departamento": c.get("departamento"),
+                                              "valor": 0.0, "compras": 0})
+        d["valor"] += float(c.get("precio_base") or 0)
+        d["compras"] += 1
+    grandes = sorted(por.values(), key=lambda d: -d["valor"])[:top]
+    return {"colegios": len(por), "valor": sum(d["valor"] for d in por.values()), "top": grandes}
+
+
+def _colegios_html(r: dict | None) -> str:
+    if not r or not r["colegios"]:
+        return ""
+    top = " · ".join(f"{escape(_recortar(_suavizar(d['entidad'], True), 40))}"
+                     + (f" ({escape(_suavizar(d['departamento'], True))})" if d.get("departamento") else "")
+                     + f" <b>{_valor_corto(d['valor'])}</b>" for d in r["top"])
+    return (f'<div style="margin-top:22px;padding:12px 14px;background:#f0fbfc;border-radius:8px;font-size:13px;'
+            f'line-height:1.5;color:#374151"><b style="color:#111827">{r["colegios"]} colegios</b> compraron lo que '
+            f'vende Tikariy esta semana, por <b style="color:#111827">{_valor_corto(r["valor"])}</b>. Compran directo, '
+            f'sin proceso abierto: son para ofrecerles antes de la próxima.<br>Los que más: {top}.<br>'
+            f'<span style="color:{GRIS}">Lista completa en el panel, sección Colegios.</span></div>')
+
+
+def _colegios_texto(r: dict | None) -> list[str]:
+    if not r or not r["colegios"]:
+        return []
+    top = "; ".join(f"{_suavizar(d['entidad'], True)} {_valor_corto(d['valor'])}" for d in r["top"])
+    return [f"COLEGIOS: {r['colegios']} compraron lo que vende Tikariy esta semana ({_valor_corto(r['valor'])}). "
+            f"Los que más: {top}.", ""]
+
+
 def armar(nuevos: list[dict], pronto: list[dict], dias_urgente: int, ahora: datetime,
           maximo: int = 10, horas_ultima_ok: float | None = None,
-          adjudicados: list[dict] | None = None, tope: float | None = None) -> tuple[str, str, str, str, str]:
+          adjudicados: list[dict] | None = None, tope: float | None = None,
+          colegios: dict | None = None) -> tuple[str, str, str, str, str]:
     """Devuelve (asunto, html, texto plano, csv de presentables, csv de adjudicados)."""
     presentables = ordenar_presentables(nuevos, pronto)
     adjudicados = ordenar_adjudicados(adjudicados or [])
@@ -553,6 +594,7 @@ font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-w
 <div style="font-size:13px;color:{GRIS};margin-top:2px">{fecha}</div>
 {kpis}
 {_tablero(presentables, adjudicados, maximo, ahora, tope_txt)}
+{_colegios_html(colegios)}
 <div style="font-size:12px;color:#9ca3af;margin-top:28px;line-height:1.6;border-top:1px solid #e5e7eb;padding-top:12px">
 Orden: prioridad alta primero; dentro de cada prioridad, lo que tenemos en el catálogo y luego los presentables que cierran antes y los adjudicados de mayor valor.<br>
 Catálogo: cruce automático de los códigos UNSPSC y el objeto con las fichas de Tikariy; confirmar contra el anexo técnico.<br>
@@ -591,7 +633,7 @@ La lista completa va en los dos Excel adjuntos.
 
     texto = "\n".join([f"Radar Tikariy · {fecha}",
                        f"{len(presentables)} presentables ({len(pronto)} cierran pronto) · {len(adjudicados)} adjudicados",
-                       ""] + bloque_p(presentables) + bloque_a(adjudicados) + [salud])
+                       ""] + bloque_p(presentables) + bloque_a(adjudicados) + _colegios_texto(colegios) + [salud])
     return asunto, html, texto, _csv(nuevos, pronto), _csv_adjudicados(adjudicados)
 
 
@@ -669,9 +711,15 @@ def main(argv: list[str] | None = None) -> int:
     niveles = [n.strip() for n in args.niveles.split(",") if n.strip()]
     nuevos, pronto = consultar(db, dias, niveles, ahora, solo_nuevos=not args.prueba)
     adjudicados = consultar_adjudicados(db, niveles, ahora - timedelta(days=7) if args.prueba else None)
+    try:
+        colegios = resumen_colegios(consultar_colegios(db, ahora))
+    except Exception:            # sin esto el boletín igual sale
+        log.exception("No se pudieron leer las compras de colegios")
+        colegios = None
     horas = horas_desde(db.ultima_corrida_ok(), datetime.now(timezone.utc))
     asunto, html, texto, csv_p, csv_a = armar(nuevos, pronto, dias, ahora, args.max, horas, adjudicados,
-                                              tope=max(perfil["cuantia"]["maximo"], perfil["cuantia"].get("maximo_sin_rup", 0)))
+                                              tope=max(perfil["cuantia"]["maximo"], perfil["cuantia"].get("maximo_sin_rup", 0)),
+                                              colegios=colegios)
     adjuntos = [(f"presentables_{ahora:%Y-%m-%d}.csv", csv_p), (f"adjudicados_{ahora:%Y-%m-%d}.csv", csv_a)]
     if args.prueba:
         asunto = "[PRUEBA] " + asunto

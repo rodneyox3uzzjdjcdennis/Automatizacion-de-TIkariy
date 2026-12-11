@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { guardarContacto, guardarSeguimiento } from "@/app/(panel)/acciones";
+import { guardarContacto, guardarContactoColegio, guardarSeguimiento } from "@/app/(panel)/acciones";
 import { ESTADO_INTERNO, ESTADO_PROVEEDOR } from "@/lib/formato";
 
 const control =
@@ -79,6 +79,31 @@ export function FormContacto({ proveedorId, contratoId, inicial }: {
       <label>
         <span className={etiqueta}>Notas</span>
         <textarea name="notas" defaultValue={inicial.notas ?? ""} rows={2} maxLength={4000} placeholder="Qué se le ofreció, qué respondió…" className={control} />
+      </label>
+      <div className="flex items-center gap-4 md:col-span-2">
+        <button type="submit" disabled={guardando} className={boton}>{guardando ? "Guardando…" : "Guardar contacto"}</button>
+        <Resultado estado={estado} />
+      </div>
+    </form>
+  );
+}
+
+export function FormContactoColegio({ nit, inicial }: { nit: string; inicial: { estado?: string | null; notas?: string | null } }) {
+  const [estado, accion, guardando] = useActionState(guardarContactoColegio, undefined);
+  return (
+    <form action={accion} className="grid gap-4 md:grid-cols-[220px_1fr]">
+      <input type="hidden" name="nit_entidad" value={nit} />
+      <label>
+        <span className={etiqueta}>Contacto con el colegio</span>
+        <select name="estado" defaultValue={inicial.estado ?? "pendiente"} className={control}>
+          {Object.entries(ESTADO_PROVEEDOR).map(([v, t]) => (
+            <option key={v} value={v}>{t}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span className={etiqueta}>Notas</span>
+        <textarea name="notas" defaultValue={inicial.notas ?? ""} rows={2} maxLength={4000} placeholder="Con quién se habló (rector, pagador), qué se le cotizó…" className={control} />
       </label>
       <div className="flex items-center gap-4 md:col-span-2">
         <button type="submit" disabled={guardando} className={boton}>{guardando ? "Guardando…" : "Guardar contacto"}</button>

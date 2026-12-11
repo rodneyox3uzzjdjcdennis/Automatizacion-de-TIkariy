@@ -7,6 +7,7 @@ const SECCIONES = [
   { href: "/", texto: "Resumen" },
   { href: "/presentables", texto: "Presentables" },
   { href: "/adjudicados", texto: "Adjudicados" },
+  { href: "/colegios", texto: "Colegios" },
   { href: "/seguimiento", texto: "Seguimiento" },
   { href: "/competencia", texto: "Competencia" },
   { href: "/catalogo", texto: "Catálogo" },

@@ -49,11 +49,23 @@ jobs:
             python -m radar.adjudicados
           fi
 
+      # Colegios que compran por régimen especial (prospección). Si falla, el paso queda en rojo pero los
+      # adjudicados ya se guardaron.
+      - name: Cargar compras de colegios
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+        run: python -m radar.colegios
+
       - name: Guardar CSV
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: adjudicados-${{ github.run_number }}
-          path: bot/salida/adjudicados_*.csv
+          path: |
+            bot/salida/adjudicados_*.csv
+            bot/salida/colegios_*.csv
           retention-days: 14
           if-no-files-found: ignore
