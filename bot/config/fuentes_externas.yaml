@@ -1,0 +1,209 @@
+# Fuentes de contratación fuera de SECOP (I y II en datos.gov.co, que ya lee el radar).
+# Todavía NO las lee ningún código: es el inventario para decidir qué se automatiza.
+#
+# tipo:
+#   R = radar: tiene una página pública de convocatorias que se puede vigilar.
+#   I = inscripción: Tikariy se registra como proveedor (tarea del usuario, no del bot).
+#   P = prospección: no publica convocatorias; se vende por relación directa (Adjudicados/Competencia).
+# prioridad: 1 (primero) a 3.
+# lectura: cómo se leería si se automatiza (html, rss, api, pdf, manual).
+# validacion: lo que se comprobó el 2026-12-11 con una petición simple desde la red de la universidad.
+#   No se intentó saltar ningún bloqueo (antibots, captcha ni inicio de sesión).
+#
+# Orden sugerido para el radar: UNGM, FFIE, Findeter, OEI y MEN.
+# Inscripciones (usuario): primero el AMP de material pedagógico y el IAD MiPyme.
+
+fuentes:
+  # --- Tienda Virtual del Estado Colombiano (Colombia Compra) --------------------------------
+  - id: tvec_amp_material_pedagogico
+    nombre: "AMP/SDA Material pedagógico primera infancia, preescolar y básica media II (CCE-SNG-AMP-012-2026)"
+    url: https://www.colombiacompra.gov.co/amp-suministro-material-pedagogico-para-la-primera-infancia-preescolar-y-basica-media
+    guia: https://www.colombiacompra.gov.co/wp-content/uploads/2026/03/GUIA-DE-PROVEEDORES-AMP-SDA-SUMINISTRO-DE-MATERIAL-PEDAGOGICO.pdf
+    tipo: [I]
+    prioridad: 1
+    lectura: manual
+    nota: "Cubre casi todo el portafolio. Recibe proveedores nuevos toda la vigencia; órdenes hasta el 22/05/2028."
+    validacion: "200, redirige a colombiacompra.gov.co/archivos/portfolio-item/..."
+
+  - id: tvec_iad_mipyme
+    nombre: "IAD para compras a MiPyme hasta la mínima cuantía"
+    url: https://www.colombiacompra.gov.co/instrumento-de-agregacion-de-demanda-para-compras-a-mipyme-hasta-por-el-monto-de-la-minima-cuantia
+    tipo: [I]
+    prioridad: 1
+    lectura: manual
+    nota: "Encaja con Tikariy, que no tiene RUP."
+    validacion: "200, redirige a /archivos/portfolio-item/..."
+
+  - id: tvec_dotaciones_escolares_iii
+    nombre: "AMP Dotaciones Escolares III"
+    url: https://www.colombiacompra.gov.co/tienda-virtual-del-estado-colombiano/educacion/dotaciones-escolares-iii
+    tipo: [I]
+    prioridad: 2
+    lectura: manual
+    nota: "Mobiliario y dotación escolar. Por confirmar si está vigente y si admite proveedores nuevos."
+    validacion: "200, redirige a /archivos/portfolio-item/dotaciones-escolares-iii"
+
+  - id: tvec_mi_mercado_popular
+    nombre: "Mi Mercado Popular (incluye IAD/SDA de papelería)"
+    url: https://mimercadopopular.gov.co
+    url_extra: https://www.colombiacompra.gov.co/archivos/portfolio-item/iad-sda-para-la-compraventa-o-suministro-y-distribucion-de-productos-de-papeleria
+    tipo: [I]
+    prioridad: 3
+    lectura: manual
+    nota: "Para la línea secundaria de papelería. Por verificar si Tikariy cumple las condiciones."
+    validacion: "200"
+
+  # --- Fondos y patrimonios autónomos ---------------------------------------------------------
+  - id: ffie
+    nombre: "UG-FFIE (Fondo de Financiamiento de la Infraestructura Educativa, MEN)"
+    url: https://www.ffie.gov.co/convocatorias
+    contacto: banco_proveedores@ffie.com.co
+    tipo: [R, I]
+    prioridad: 1
+    lectura: html (por confirmar)
+    nota: "Construye y dota colegios. Banco de Posibles Proveedores; vigilar las convocatorias de dotación."
+    validacion: "Sin respuesta: el dominio no resolvió desde la red de la universidad. Probar desde otra red o desde GitHub Actions."
+
+  - id: men_infraestructura
+    nombre: "MEN: convocatorias de infraestructura y dotación"
+    url: https://www.mineducacion.gov.co/1780/w3-article-422053.html
+    tipo: [R]
+    prioridad: 3
+    lectura: html
+    validacion: "200, pero redirige a la página de Findeter del micrositio de Infraestructura Educativa: buscar la URL real de las convocatorias de dotación."
+
+  - id: findeter
+    nombre: "Findeter (patrimonios autónomos PAF)"
+    url: https://www.findeter.gov.co
+    tipo: [R]
+    prioridad: 2
+    lectura: manual
+    nota: "Contrata por derecho privado para el MEN (p. ej. PAF-MENIES-S-062-2026). A veces publica también en SECOP II."
+    validacion: "La portada responde 200; /convocatorias y /contratacion pasan por un antibots (Radware). No se automatiza."
+
+  - id: obras_por_impuestos_art
+    nombre: "Obras por Impuestos: banco de proyectos de la ART (opción fiducia)"
+    url: https://www.renovacionterritorio.gov.co/#/es/publicacion/152/obras-por-impuestos-opcion-fiducia
+    url_extra: https://www.mineducacion.gov.co/1780/w3-article-427596.html
+    tipo: [P]
+    prioridad: 2
+    lectura: manual
+    nota: "La dotación escolar es un rubro fuerte. Se ofrece al ejecutor o a la fiduciaria de cada proyecto."
+    validacion: "200 (sitio hecho con JavaScript)"
+
+  - id: obras_por_impuestos_bogota
+    nombre: "Obras por Impuestos de Bogotá (Decreto Distrital 043 de 2026)"
+    url: https://www.haciendabogota.gov.co/es/sdh/obras-por-impuestos-distrital
+    tipo: [P]
+    prioridad: 3
+    lectura: manual
+    validacion: "200"
+
+  # --- ICBF y su red de operadores ------------------------------------------------------------
+  - id: icbf_proveedores
+    nombre: "Registro de proveedores del ICBF (SIA Proveedores)"
+    url: https://www.icbf.gov.co/registro-de-proveedores
+    tipo: [I]
+    prioridad: 2
+    lectura: manual
+    validacion: "200"
+
+  - id: icbf_banco_oferentes
+    nombre: "Banco Nacional de Oferentes de Primera Infancia (operadores EAS)"
+    url: https://www.icbf.gov.co/node/156084
+    tipo: [P]
+    prioridad: 1
+    lectura: manual
+    nota: "Los operadores compran la dotación con sus contratos de aporte: cargarlos como prospectos."
+    validacion: "200, redirige a la noticia del listado definitivo del banco."
+
+  - id: icbf_guia_dotacion
+    nombre: "Guía del ICBF para comprar la dotación de educación inicial"
+    url: https://www.icbf.gov.co/system/files/procesos/g10.pp_guia_orientadora_para_la_compra_de_la_dotacion_modalidades_de_educacion_inicial_en_el_marco_de_una_atencion_integral_v5.pdf
+    tipo: [insumo]
+    prioridad: 2
+    lectura: pdf
+    nota: "Qué y cómo compran los operadores. Sirve para mapear el catálogo y el cotejo."
+    validacion: "No revisada."
+
+  # --- Cooperación internacional --------------------------------------------------------------
+  - id: ungm
+    nombre: "UNGM (portal de compras de la ONU), filtrado por Colombia"
+    url: https://www.ungm.org/Public/Notice
+    tipo: [R, I]
+    prioridad: 1
+    lectura: html (búsqueda por POST)
+    nota: "UNICEF, UNFPA, ONU Mujeres y otras agencias. Ya hubo kits educativos y dotación para cuidado. Ver avisos no exige cuenta; ofertar exige registro básico."
+    validacion: "200. La lista se carga con JavaScript (POST a /Public/Notice/Search); una petición simple sin el token de la página da 400."
+
+  - id: unicef_colombia
+    nombre: "UNICEF Colombia: convocatorias para empresas"
+    url: https://www.unicef.org/colombia/convocatorias-para-empresas
+    tipo: [R]
+    prioridad: 3
+    lectura: html
+    nota: "Pide registrarse en UNGM; con vigilar UNGM puede bastar."
+    validacion: "200, página estática."
+
+  - id: pnud_colombia
+    nombre: "PNUD Colombia: adquisiciones (Quantum)"
+    url: https://www.undp.org/es/colombia/adquisiciones
+    url_extra: https://supplier.quantum.partneragencies.org/
+    tipo: [R, I]
+    prioridad: 3
+    lectura: manual
+    validacion: "undp.org da 403 a peticiones automáticas; Quantum exige inicio de sesión."
+
+  - id: oei_colombia
+    nombre: "OEI Colombia: licitaciones y convocatorias"
+    url: https://oei.int/licitaciones-y-convocatorias/
+    rss: https://oei.int/feed/
+    tipo: [R]
+    prioridad: 1
+    lectura: rss
+    nota: "Las de Colombia están en oei.int/oficinas/colombia/contrataciones/<aviso>/. Hoy casi todas son de personas (profesionales), no de bienes."
+    validacion: "200; el feed RSS responde (application/rss+xml)."
+
+  # --- Cajas de compensación (FONIÑEZ) ---------------------------------------------------------
+  - id: cafam
+    nombre: "Cafam (Bogotá)"
+    url: https://www.cafam.com.co/conoce-cafam/proveedores
+    tipo: [I, P]
+    prioridad: 2
+    lectura: manual
+    validacion: "200"
+
+  - id: comfenalco_tolima
+    nombre: "Comfenalco Tolima (región prioritaria)"
+    url: http://seven.comfenalco.com.co/dwapps/ctpropo
+    url_extra: https://comfenalco.com.co
+    tipo: [I, P]
+    prioridad: 2
+    lectura: manual
+    validacion: "200 (formulario de registro de proponentes, solo http)"
+
+  - id: cajasan
+    nombre: "Cajasan (Santander)"
+    url: https://www.cajasan.com/proveedores
+    tipo: [I, P]
+    prioridad: 3
+    lectura: manual
+    validacion: "200, redirige a cajasan.com/corporativo/proveedores"
+
+  - id: otras_cajas
+    nombre: "Colsubsidio, Compensar, Comfama y las demás"
+    url: null
+    tipo: [I, P]
+    prioridad: 3
+    lectura: manual
+    validacion: "Portales sin confirmar: validarlos con el directorio de las 42 cajas."
+
+  # --- Operadores privados de primera infancia -------------------------------------------------
+  - id: aeiotu
+    nombre: "aeioTU (Fundación Carulla)"
+    url: https://www.aeiotu.com
+    tipo: [P]
+    prioridad: 2
+    lectura: manual
+    nota: "Opera centros de primera infancia en alianza con el ICBF."
+    validacion: "200"
