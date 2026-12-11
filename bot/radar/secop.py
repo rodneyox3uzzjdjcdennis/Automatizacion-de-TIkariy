@@ -116,6 +116,42 @@ def leer_por_id(fuente: str, ids: list[str], lote: int = 100, **kw) -> Iterator[
         yield from consultar(dataset, f"{campo} in ({_soql_lista(ids[i:i + lote])})", orden, **kw)
 
 
+def enlace_publico(url: str | None) -> bool:
+    """El enlace lleva a la ficha pública del proceso (y no a la página de inicio de sesión de SECOP II)."""
+    return bool(url) and "noticeUID=" in url
+
+
+def reparar_enlaces(registros: list[dict], **kw) -> int:
+    """datos.gov.co trae en algunas filas de SECOP II el enlace de inicio de sesión
+    (community.secop.gov.co/STS/Users/Login/Index) en vez del proceso: al darle clic se abre el portal
+    y no el caso. Otra fila del mismo portafolio (otra fase) sí suele traer el enlace con noticeUID.
+    Lo busca primero entre lo leído y luego en el dataset. Cambia los registros en el sitio; devuelve
+    cuántos arregló."""
+    malos = [r for r in registros if r.get("fuente") == "secop2" and not enlace_publico(r.get("url"))
+             and r.get("id_portafolio")]
+    if not malos:
+        return 0
+    buenos = {r["id_portafolio"]: r["url"] for r in registros
+              if r.get("fuente") == "secop2" and r.get("id_portafolio") and enlace_publico(r.get("url"))}
+    faltan = sorted({r["id_portafolio"] for r in malos} - buenos.keys())
+    for i in range(0, len(faltan), 100):
+        where = f"id_del_portafolio in ({_soql_lista(faltan[i:i + 100])})"
+        try:
+            for f in consultar(DATASET_SECOP_II, where, "id_del_portafolio", **kw):
+                url = _txt(f.get("urlproceso"))
+                if enlace_publico(url):
+                    buenos.setdefault(f["id_del_portafolio"], url)
+        except Exception as e:      # sin esto el radar sigue: el enlace queda como venía
+            log.warning("No se pudieron reparar enlaces de SECOP II: %s", e)
+            break
+    arreglados = 0
+    for r in malos:
+        if r["id_portafolio"] in buenos:
+            r["url"] = buenos[r["id_portafolio"]]
+            arreglados += 1
+    return arreglados
+
+
 def leer_contratos(desde_actualizacion: datetime, desde_firma: datetime, tipos: list[str], **kw) -> Iterator[dict]:
     """Contratos de SECOP II firmados desde `desde_firma` que son nuevos o cambiaron desde `desde_actualizacion`.
     Ojo: ~93 % de los contratos no trae `ultima_actualizacion` (nunca se modificaron): para esos cuenta la firma.

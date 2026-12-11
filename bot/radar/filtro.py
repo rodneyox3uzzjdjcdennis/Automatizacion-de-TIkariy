@@ -22,21 +22,33 @@ def normalizar_texto(s: str | None) -> str:
     return s.strip()
 
 
-def _patron(termino: str) -> re.Pattern:
+def _formas(palabra: str) -> list[str]:
+    """La palabra y su posible singular, para que "instrumentos musicales" encuentre también
+    "instrumento musical" (antes un término en plural no reconocía el singular)."""
+    formas = [palabra]
+    if len(palabra) > 4 and palabra.endswith("es"):
+        formas += [palabra[:-2], palabra[:-1]]        # musicales → musical; juguetes → juguete
+    elif len(palabra) > 4 and palabra.endswith("s"):
+        formas.append(palabra[:-1])                   # instrumentos → instrumento
+    return formas
+
+
+def _patron(termino: str, singular: bool = False) -> re.Pattern:
     t = normalizar_texto(termino)
-    palabras = [re.escape(p) for p in t.split()]
-    # Cada palabra admite plural (s/es); las palabras van seguidas en el texto.
-    cuerpo = r"\s+".join(p + r"(?:s|es)?" for p in palabras)
+    # Cada palabra admite plural (s/es); con `singular`, un término en plural también encuentra el singular.
+    # Solo para productos: en contexto, "niños" encontraría "fenómeno de El Niño".
+    formas = _formas if singular else (lambda p: [p])
+    cuerpo = r"\s+".join("(?:" + "|".join(re.escape(f) for f in formas(p)) + r")(?:s|es)?" for p in t.split())
     return re.compile(r"\b" + cuerpo + r"\b")
 
 
 class Terminos:
-    def __init__(self, lista: list[str]):
+    def __init__(self, lista: list[str], singular: bool = False):
         vistos = {}
         for t in lista:
             n = normalizar_texto(t)
             if n and n not in vistos:
-                vistos[n] = _patron(n)
+                vistos[n] = _patron(n, singular)
         self._patrones = vistos
 
     def buscar(self, texto_norm: str) -> list[str]:
@@ -70,10 +82,14 @@ class Filtro:
     def __init__(self, perfil: dict):
         self.p = perfil
         t = perfil["terminos"]
-        self.producto = Terminos(t["producto"])
+        self.producto = Terminos(t["producto"], singular=True)
         self.contexto = Terminos(t["contexto"])
         self.compra = Terminos(t["compra"])
         self.exclusion = Terminos(t["exclusion"])
+        # Papelería y útiles: puntúan como producto, pero no salvan de la exclusión de imprenta.
+        self.producto_sec = Terminos(t.get("producto_secundario", []), singular=True)
+        # Imprenta y publicidad: Tikariy no imprime. Solo la salva un producto o UNSPSC principal.
+        self.exclusion_imprenta = Terminos(t.get("exclusion_imprenta", []))
         mod = perfil["modalidades"]
         self.mod_excluir = [normalizar_texto(x) for x in mod["excluir_si_contiene"]]
         self.mod_salvo = [normalizar_texto(x) for x in mod.get("salvo_si_contiene", [])]
@@ -81,6 +97,7 @@ class Filtro:
         self.tiene_rup = bool(rup.get("tiene", True))
         self.mod_rup = [normalizar_texto(x) for x in rup.get("exigen_si_contiene", [])]
         self.familias = {str(k) for k in perfil["unspsc_familias"].keys()}
+        self.familias_sec = {str(k) for k in (perfil.get("unspsc_secundarias") or {}).keys()} - self.familias
         self.regiones = {normalizar_texto(r) for r in perfil["regiones"]["prioritarias"]}
         self.region_dura = bool(perfil["regiones"].get("filtro_duro"))
         self.cmin = perfil["cuantia"]["minimo"]
@@ -106,9 +123,10 @@ class Filtro:
         """Monto máximo según la modalidad: más alto donde no se exige RUP."""
         return self.cmax if self.exige_rup(modalidad) else self.cmax_sin_rup
 
-    def familias_coincidentes(self, proc: dict) -> list[str]:
+    def familias_coincidentes(self, proc: dict, secundarias: bool = False) -> list[str]:
         codigos = [proc.get("unspsc_principal")] + list(proc.get("unspsc_adicionales") or [])
-        return sorted({c[:4] for c in codigos if c and c[:4] in self.familias})
+        grupo = self.familias_sec if secundarias else self.familias
+        return sorted({c[:4] for c in codigos if c and c[:4] in grupo})
 
     # ------------------------------------------------------------------
     def evaluar(self, proc: dict, ahora: datetime | None = None, solo_tema: bool = False) -> Resultado:
@@ -117,11 +135,15 @@ class Filtro:
         ahora = ahora or datetime.now()
         texto = normalizar_texto(" ".join(filter(None, [proc.get("nombre"), proc.get("descripcion")])))
 
-        prod = self.producto.buscar(texto)
+        prod_pri = self.producto.buscar(texto)
+        prod_sec = [t for t in self.producto_sec.buscar(texto) if t not in prod_pri]
+        prod = prod_pri + prod_sec
         ctx = self.contexto.buscar(texto)
         cmp_ = self.compra.buscar(texto)
-        exc = self.exclusion.buscar(texto)
+        exc_imp = self.exclusion_imprenta.buscar(texto)
+        exc = self.exclusion.buscar(texto) + exc_imp
         fam = self.familias_coincidentes(proc)
+        fam_sec = self.familias_coincidentes(proc, secundarias=True)
         region = normalizar_texto(proc.get("departamento")) in self.regiones
         precio = proc.get("precio_base") or 0
         cmax = self.tope(proc.get("modalidad"))
@@ -131,7 +153,7 @@ class Filtro:
         urgente = bool(cierre_dt and ahora <= cierre_dt <= ahora + timedelta(days=self.dias_urgente))
 
         coinc = {"producto": prod, "contexto": ctx, "compra": cmp_, "exclusion": exc,
-                 "unspsc": fam, "region_prioritaria": region}
+                 "unspsc": fam + fam_sec, "region_prioritaria": region}
 
         def descartar(motivo: str) -> Resultado:
             return Resultado(False, 0, None, motivo, False, coinc)
@@ -148,10 +170,13 @@ class Filtro:
                 return descartar("Fuera de las regiones prioritarias")
 
         # 2. Coincidencia temática
-        fuerte = bool(prod or fam)
+        principal = bool(prod_pri or fam)                 # líneas principales de Tikariy
+        fuerte = principal or bool(prod_sec or fam_sec)   # o la secundaria (papelería, arte, oficina)
         contexto_compra = bool(ctx and cmp_)
         if not (fuerte or contexto_compra):
             return descartar("Sin coincidencia con el perfil")
+        if exc_imp and not principal:
+            return descartar(f"Imprenta o publicidad: {', '.join(exc_imp[:3])}")
         if exc and not fuerte:
             return descartar(f"Exclusión sin producto: {', '.join(exc[:3])}")
 
@@ -171,6 +196,9 @@ class Filtro:
         if fam:
             pts += self.pts["unspsc"]
             razones.append("UNSPSC " + ", ".join(fam))
+        elif fam_sec:
+            pts += self.pts.get("unspsc_secundaria", self.pts["unspsc"])
+            razones.append("UNSPSC secundario " + ", ".join(fam_sec))
         if region:
             pts += self.pts["region_prioritaria"]
         if precio and self.cmin <= precio <= cmax and not solo_tema:

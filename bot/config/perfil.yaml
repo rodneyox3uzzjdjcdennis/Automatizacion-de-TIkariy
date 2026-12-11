@@ -1,4 +1,5 @@
 # Perfil de búsqueda de Tikariy SAS
+# v2 · 2026-12-11 · giro corregido: juguetes y mobiliario educativo, sin imprenta.
 # v1 · 2026-12-01 · Basado en las 83 palabras configuradas en Leadcitaciones,
 # reorganizadas por niveles para bajar el ruido.
 #
@@ -81,12 +82,13 @@ regiones:
 cierre:
   dias_urgente: 3        # cierre en ≤ N días → marcado como urgente
 
-# Familias UNSPSC (4 dígitos) de las líneas de Tikariy. Pendiente confirmar
-# contra el RUP real y el clasificador de Colombia Compra.
+# Familias UNSPSC (4 dígitos) de las líneas de Tikariy: juguetes y mobiliario educativo para niños
+# de 2 a 7 años (musicales, Miniarco, ludotecas, didácticos y deportivos). Nombres confirmados
+# contra config/unspsc_clases.json (clasificador de SECOP).
+# PRINCIPALES: puntaje `unspsc` y cuentan como coincidencia fuerte.
 unspsc_familias:
   "6010": Material didáctico y de enseñanza
   "6011": Material educativo y para el aula
-  "6012": Arte y manualidades
   "6013": Instrumentos musicales
   "6014": Juguetes y juegos
   "4916": Equipo deportivo de campo y cancha
@@ -97,7 +99,12 @@ unspsc_familias:
   "5215": Utensilios de cocina domésticos (menaje)
   "5610": Muebles de alojamiento
   "5612": Mobiliario institucional, escolar y educativo
-  "5510": Material impreso (libros)
+  "5510": Medios impresos (literatura infantil)
+
+# SECUNDARIAS (papelería y arte, línea secundaria): puntaje `unspsc_secundaria`. Solas no salvan
+# un proceso de una exclusión: un pedido de impresos con código 1411 no entra por el código.
+unspsc_secundarias:
+  "6012": Arte y manualidades
   "4412": Suministros de oficina
   "1411": Productos de papel
 
@@ -109,14 +116,12 @@ terminos:
     - didactico
     - material pedagogico
     - material educativo
-    - material impreso educativo
     - kit pedagogico
     - kits pedagogicos
     - kit escolar
     - kits escolares
     - recursos pedagogicos
     - herramientas pedagogicas
-    - cartillas pedagogicas
     - accesorios educativos
     - suministros educativos
     - suministro educativo
@@ -125,6 +130,7 @@ terminos:
     - material de encaje
     - juegos de construccion
     - juegos didacticos
+    - juego didactico
     - ludoteca
     # Juguetes
     - juguete
@@ -135,23 +141,27 @@ terminos:
     - psicomotor
     - estimulacion temprana
     - modulos de espuma
+    - modulo de espuma
+    - circuito psicomotor
+    - polimotor
     - gimnasio de espuma
     - colchoneta
     - dotacion deportiva
     - implementos deportivos
+    - implemento deportivo
     - rincones de juego
+    - rincon de juego
     - parque infantil
     # Musical
     - instrumentos musicales
+    - instrumento musical
     # Mobiliario
     - mobiliario infantil
     - mobiliario escolar
     - mobiliario preescolar
     - cama apilable
-    # Literatura y papelería
+    # Literatura infantil
     - literatura infantil
-    - utiles escolares
-    - papeleria
     # Menaje
     - menaje
     # Dotaciones explícitas del sector
@@ -159,12 +169,19 @@ terminos:
     - dotacion escolar
     - dotacion educativa
     - dotacion primera infancia
+    - dotacion de primera infancia
     - dotacion hogar infantil
     - dotacion icbf
     - materiales icbf
     - equipamiento infantil
     - equipamiento escolar
     - ambientes de aprendizaje
+
+  # PRODUCTO SECUNDARIO: papelería y útiles (línea secundaria). Puntúa como producto, pero no salva
+  # un proceso de una exclusión de imprenta o publicidad.
+  producto_secundario:
+    - utiles escolares
+    - papeleria
 
   # CONTEXTO: población o programa. Solo cuenta si viene con un término de COMPRA.
   contexto:
@@ -247,10 +264,35 @@ terminos:
     - pruebas externas
     - pruebas saber
 
+  # EXCLUSIÓN DE IMPRENTA Y PUBLICIDAD: Tikariy no imprime ni hace material promocional. Se descarta
+  # salvo que haya un producto de las líneas principales o un UNSPSC principal (no basta papelería).
+  # "impresión" sola no: "consumibles de impresión" (tóner) es papelería.
+  exclusion_imprenta:
+    - impresion de
+    - servicio de impresion
+    - elaboracion e impresion
+    - diseno e impresion
+    - imprenta
+    - litografia
+    - litografico
+    - publicidad
+    - publicitario
+    - material pop
+    - pendon
+    - valla
+    - pieza grafica
+    - piezas publicitarias
+    - productos promocionales
+    - articulos promocionales
+    - material promocional
+    - souvenir
+    - merchandising
+
 puntaje:
   producto: 40              # al menos un término de producto
   producto_extra: 10        # dos o más términos de producto distintos
-  unspsc: 25                # código UNSPSC del perfil
+  unspsc: 25                # código UNSPSC principal del perfil
+  unspsc_secundaria: 10     # solo código secundario (papelería, arte, oficina)
   contexto_compra: 20       # contexto + compra (si no hubo producto)
   contexto_bono: 10         # contexto presente además del producto
   region_prioritaria: 10

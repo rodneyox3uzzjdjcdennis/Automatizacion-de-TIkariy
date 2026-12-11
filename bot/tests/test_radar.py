@@ -115,6 +115,30 @@ class TestFiltro(unittest.TestCase):
         self.assertIn("exclusion", r.coincidencias)
         self.assertTrue(r.coincidencias["exclusion"])
 
+    def test_singular_de_termino_en_plural(self):
+        # El perfil dice "instrumentos musicales"; antes "instrumento musical" no entraba.
+        self.assertRelevante(proc("COMPRA DE UN INSTRUMENTO MUSICAL PARA LA BANDA"))
+        self.assertRelevante(proc("ADQUISICIÓN DE UN RINCÓN DE JUEGO"))
+
+    def test_imprenta_se_descarta(self):
+        r = self.assertRelevante(proc("SUMINISTRO DE MATERIAL PUBLICITARIO PARA LA PROTECCIÓN DE NIÑAS Y NIÑOS"), False)
+        self.assertTrue(r.motivo.startswith("Imprenta o publicidad"))
+        # Papelería o un código secundario (1411 papel) no la salvan…
+        self.assertRelevante(proc("IMPRESIÓN DE PAPELERÍA INSTITUCIONAL", unspsc="14111500"), False)
+        # …pero un producto principal sí, con penalización.
+        r = self.assertRelevante(proc("IMPRESIÓN DE CARTILLAS Y SUMINISTRO DE MATERIAL DIDÁCTICO PARA LOS CDI"))
+        self.assertTrue(r.coincidencias["exclusion"])
+        # El tóner no es imprenta: la papelería con "consumibles de impresión" sigue entrando.
+        self.assertRelevante(proc("SUMINISTRO DE PAPELERÍA Y CONSUMIBLES DE IMPRESIÓN"))
+        # "niños" no encuentra "El Niño" (el singular solo aplica a productos).
+        self.assertRelevante(proc("SUMINISTRO DE ALIMENTO PARA GANADO POR EL FENÓMENO DE EL NIÑO"), False)
+
+    def test_unspsc_secundario_suma_menos(self):
+        pri = self.assertRelevante(proc("ADQUISICIÓN DE ELEMENTOS SEGÚN ANEXO TÉCNICO", unspsc="60141000"))
+        sec = self.assertRelevante(proc("ADQUISICIÓN DE ELEMENTOS SEGÚN ANEXO TÉCNICO", unspsc="44121600"))
+        self.assertLess(sec.puntaje, pri.puntaje)
+        self.assertIn("UNSPSC secundario", sec.motivo)
+
     def test_limites_de_palabra(self):
         self.assertRelevante(proc("SERVICIO DE AUDITORIA A LA CDIAN"), False)
 
@@ -222,6 +246,28 @@ class TestLeerPorId(unittest.TestCase):
         self.assertTrue(llamadas[0][1].startswith("id_del_proceso in ('CO1.REQ.0'"))
         self.assertEqual(llamadas[2], (secop.DATASET_SECOP_I, "uid in ('26-1-1', 'O''Brien')"))
         self.assertNotIn("estado", llamadas[0][1])
+
+
+class TestRepararEnlaces(unittest.TestCase):
+    LOGIN = "https://community.secop.gov.co/STS/Users/Login/Index"
+    NTC = "https://community.secop.gov.co/Public/Tendering/OpportunityDetail/Index?noticeUID=CO1.NTC."
+
+    def test_toma_el_enlace_de_otra_fase_del_mismo_portafolio(self):
+        regs = [{"fuente": "secop2", "id_portafolio": "CO1.BDOS.1", "url": self.LOGIN},
+                {"fuente": "secop2", "id_portafolio": "CO1.BDOS.1", "url": self.NTC + "1"},
+                {"fuente": "secop2", "id_portafolio": "CO1.BDOS.2", "url": self.LOGIN},
+                {"fuente": "secop2", "id_portafolio": "CO1.BDOS.3", "url": self.LOGIN}]
+        llamadas = []
+        original = secop.consultar
+        secop.consultar = lambda dataset, where, orden, **kw: llamadas.append(where) or iter([
+            {"id_del_portafolio": "CO1.BDOS.2", "urlproceso": {"url": self.LOGIN}},
+            {"id_del_portafolio": "CO1.BDOS.2", "urlproceso": {"url": self.NTC + "2"}}])
+        try:
+            self.assertEqual(secop.reparar_enlaces(regs), 2)
+        finally:
+            secop.consultar = original
+        self.assertEqual([r["url"] for r in regs], [self.NTC + "1", self.NTC + "1", self.NTC + "2", self.LOGIN])
+        self.assertEqual(llamadas, ["id_del_portafolio in ('CO1.BDOS.2', 'CO1.BDOS.3')"])   # el 1 no se consulta
 
 
 if __name__ == "__main__":

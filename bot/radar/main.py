@@ -135,7 +135,9 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
             n += 1
         stats["secop1_leidos"] = n
         log.info("SECOP I: %s registros leídos", n)
-    return list(por_id.values()), stats
+    registros = list(por_id.values())
+    stats["enlaces_reparados"] = secop.reparar_enlaces(registros)
+    return registros, stats
 
 
 NORMALIZAR = {"secop2": secop.normalizar_secop_ii, "secop1": secop.normalizar_secop_i}
@@ -157,6 +159,7 @@ def revalidar(db, filtro: Filtro, version: str, ahora: datetime) -> dict:
         stats[f"{fuente}_consultados"] = len(ids)
         stats[f"{fuente}_encontrados"] = len(por_clave)
         registros.extend(por_clave.values())
+    stats["enlaces_reparados"] = secop.reparar_enlaces(registros)
     procesos, analisis = procesar(registros, filtro, ahora)
     for a in analisis:
         a["perfil_version"] = version
