@@ -33,8 +33,22 @@ const EXPERIENCIA: Requisito = {
   detalle: "Certificaciones o copias de contratos con objeto parecido, si la invitación la pide.",
 };
 
-export function requisitosHabituales(modalidad: string | null | undefined): { nota: string; lista: Requisito[] } {
+export function requisitosHabituales(modalidad: string | null | undefined, fuente?: string | null): { nota: string; lista: Requisito[] } {
   const m = (modalidad ?? "").toLowerCase();
+
+  if (fuente && fuente !== "secop1" && fuente !== "secop2") {
+    return {
+      nota: "Es de un organismo internacional: no aplica la Ley 80 ni el RUP. Cada organismo tiene sus reglas y sus formatos.",
+      lista: [
+        { texto: "Registro como proveedor en el portal del organismo", detalle: "UNGM para las agencias de la ONU; algunas piden además su propio portal (OIM, PNUD)." },
+        { texto: "Cotización u oferta en el formato de la invitación", detalle: "Atención a la moneda, la validez y la hora de cierre (a veces viene en hora de Ginebra o Nueva York)." },
+        { texto: "Certificado de existencia y representación legal" },
+        { texto: "RUT actualizado" },
+        { texto: "Fichas técnicas de los productos ofrecidos" },
+        EXPERIENCIA,
+      ],
+    };
+  }
 
   if (m.includes("mínima") || m.includes("minima")) {
     return {

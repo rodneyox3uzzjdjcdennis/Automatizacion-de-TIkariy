@@ -148,6 +148,8 @@ def _valor_corto(v) -> str:
     if v in (None, ""):
         return "—"
     v = float(v)
+    if not v:                       # no lo publicaron (UNGM y OEI nunca lo publican)
+        return "Sin precio"
     if v < 1_000_000:
         return f"${_num(v / 1_000)} mil"
     m = v / 1_000_000
@@ -301,7 +303,7 @@ def _enlace(url: str | None, texto: str) -> str:
 def _cuando_cierra(cierre: str | None, ahora: datetime) -> tuple[str, str, str]:
     """(texto, fondo, color) del chip de cierre."""
     if not cierre:
-        return "Cierre: ver en SECOP", "#f3f4f6", GRIS
+        return "Cierre: ver en el enlace", "#f3f4f6", GRIS
     dt = datetime.fromisoformat(cierre)
     hora = f"{dt.hour % 12 or 12}:{dt:%M} {'a. m.' if dt.hour < 12 else 'p. m.'}"
     dias = (dt.date() - ahora.date()).days
@@ -354,9 +356,21 @@ def _lugar(entidad: str | None, *sitio: str | None) -> str:
     return _recortar(_suavizar(entidad, True), 45) + (f" ({donde})" if donde else "")
 
 
+FUENTE = {"secop2": "SECOP II", "secop1": "SECOP I", "ungm": "UNGM (portal de compras de la ONU)", "oei": "OEI"}
+
+
+def _fuente(p: dict) -> str:
+    """De dónde sale el proceso. Las fuentes fuera de SECOP no publican el presupuesto."""
+    nombre = FUENTE.get(p.get("fuente") or "", p.get("fuente") or "—")
+    if p.get("fuente") in ("secop1", "secop2"):
+        return f"Fuente: {nombre}."
+    return f"Fuente: {nombre}. Organismo internacional: no aplica la Ley 80 ni el RUP, y no publica el presupuesto."
+
+
 def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
     resumen = [f"Lo contrata {escape(_lugar(p.get('entidad'), p.get('departamento')))}"
-               + (f" por {escape(p['modalidad'].lower())}." if p.get("modalidad") else ".")]
+               + (f" por {escape(p['modalidad'].lower())}." if p.get("modalidad") else "."),
+               escape(_fuente(p))]
     nombre, descripcion = _suavizar(p.get("nombre")), _suavizar(p.get("descripcion"))
     if descripcion and normalizar_texto(descripcion)[:60] != normalizar_texto(nombre)[:60]:
         resumen.append("Objeto: " + escape(_recortar(descripcion, 120)))
@@ -365,8 +379,10 @@ def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
         resumen.append(f"Recibe ofertas hasta el {DIAS[dt.weekday()]} {dt:%d/%m}, "
                        f"{dt.hour % 12 or 12}:{dt:%M} {'a. m.' if dt.hour < 12 else 'p. m.'}"
                        + (f" · publicado el {_dia(p.get('fecha_publicacion'))}." if p.get("fecha_publicacion") else "."))
-    else:
+    elif p.get("fuente") == "secop1":
         resumen.append("SECOP I no publica la fecha de cierre: revísala en el enlace.")
+    else:
+        resumen.append("No publica la fecha de cierre: revísala en el enlace.")
     resumen.append(escape(_encaja(p.get("motivo"), f"{p.get('nombre') or ''} {p.get('descripcion') or ''}")))
     texto, fondo, color = _cuando_cierra(p.get("fecha_cierre"), ahora)
     pie = _chip(texto, fondo, color) + (_chip(_docs(p), enlace=p.get("url")) if _docs(p) else "")
@@ -480,11 +496,12 @@ def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
     """Presentables, separados por ';' para que Excel en español los abra en columnas."""
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=";", lineterminator="\r\n")
-    w.writerow(["Sección", "Nivel", "Proceso", "Entidad", "Departamento", "Ciudad", "Cierre",
+    w.writerow(["Sección", "Nivel", "Fuente", "Proceso", "Entidad", "Departamento", "Ciudad", "Cierre",
                 "Presupuesto", "Modalidad", "Documentos", "Catálogo", "Cobertura", "Fichas sugeridas", "Enlace"])
     for seccion, filas in (("Cierra pronto", pronto), ("Nuevo", nuevos)):
         for p in filas:
-            w.writerow([seccion, p.get("nivel") or "", _suavizar(p.get("nombre")),
+            w.writerow([seccion, p.get("nivel") or "", FUENTE.get(p.get("fuente") or "", p.get("fuente") or ""),
+                        _suavizar(p.get("nombre")),
                         _suavizar(p.get("entidad"), True), p.get("departamento") or "", p.get("ciudad") or "",
                         _cierre(p.get("fecha_cierre")),
                         "" if p.get("precio_base") in (None, "") else f"{float(p['precio_base']):.0f}",
@@ -540,6 +557,7 @@ font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><div style="max-w
 Orden: prioridad alta primero; dentro de cada prioridad, lo que tenemos en el catálogo y luego los presentables que cierran antes y los adjudicados de mayor valor.<br>
 Catálogo: cruce automático de los códigos UNSPSC y el objeto con las fichas de Tikariy; confirmar contra el anexo técnico.<br>
 Documentos: pliego, anexos y adendas publicados en SECOP; se descargan desde el enlace del proceso.<br>
+Fuentes: SECOP I y II, UNGM (portal de compras de la ONU: OIM, UNICEF, PNUD, FAO…) y OEI.<br>
 La lista completa va en los dos Excel adjuntos.
 <div style="color:{color_salud};margin-top:6px">{escape(salud)}</div></div>
 </div></body></html>"""
@@ -549,7 +567,7 @@ La lista completa va en los dos Excel adjuntos.
         for p in filas[:maximo]:
             out.append(f"- [{(p.get('nivel') or 'baja').upper()}] {_recortar(_suavizar(p.get('nombre')), 90)}")
             detalle = [_cuando_cierra(p.get("fecha_cierre"), ahora)[0], _valor_corto(p.get("precio_base")),
-                       _suavizar(p.get("entidad"), True), _docs(p)]
+                       _suavizar(p.get("entidad"), True), FUENTE.get(p.get("fuente") or "", ""), _docs(p)]
             out.append("  " + " · ".join(filter(None, detalle)))
             if _veredicto_texto(p):
                 out.append("  Catálogo: " + " · ".join(filter(None, [_veredicto_texto(p), ", ".join(_fichas(p))])))

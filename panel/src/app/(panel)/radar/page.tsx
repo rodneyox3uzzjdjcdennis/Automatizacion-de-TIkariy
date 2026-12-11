@@ -6,13 +6,14 @@ import { Aviso, Chip, Cifra, Cifras, Encabezado, Seccion, Vacio } from "@/compon
 
 export const metadata: Metadata = { title: "Estado del radar" };
 
-const TIPO: Record<string, string> = { radar: "Lectura de SECOP", adjudicados: "Adjudicados", boletin: "Boletín" };
+const EXTERNAS = [{ id: "ungm", nombre: "UNGM" }, { id: "oei", nombre: "OEI" }];
+const TIPO: Record<string, string> = { radar: "Lectura de SECOP y otras fuentes", adjudicados: "Adjudicados", boletin: "Boletín" };
 
 function resumen(c: Corrida) {
   const e = (c.estadisticas ?? {}) as Record<string, number | string | undefined>;
   if (c.estado === "error") return c.error?.slice(0, 140) ?? "Error";
   if (c.tipo === "radar")
-    return `${num(Number(e.total_leidos ?? 0))} leídos (SECOP II ${num(Number(e.secop2_leidos ?? 0))} · SECOP I ${num(Number(e.secop1_leidos ?? 0))}) · ${num(Number(e.relevantes ?? 0))} relevantes`;
+    return `${num(Number(e.total_leidos ?? 0))} leídos (SECOP II ${num(Number(e.secop2_leidos ?? 0))} · SECOP I ${num(Number(e.secop1_leidos ?? 0))} · UNGM ${num(Number(e.ungm_leidos ?? 0))} · OEI ${num(Number(e.oei_leidos ?? 0))}) · ${num(Number(e.relevantes ?? 0))} relevantes`;
   if (c.tipo === "adjudicados") return `${num(Number(e.leidos ?? e.total_leidos ?? 0))} leídos · ${num(Number(e.relevantes ?? e.guardados ?? 0))} relevantes`;
   if (c.tipo === "boletin") return `${num(Number(e.presentables ?? 0))} presentables nuevos · ${num(Number(e.cierran_pronto ?? 0))} cierran pronto · ${num(Number(e.adjudicados ?? 0))} adjudicados`;
   return "";
@@ -35,7 +36,7 @@ export default async function EstadoRadar() {
     <>
       <Encabezado
         titulo="Estado del radar"
-        descripcion="Cuándo leyó el bot por última vez cada fuente y si algo falló. El radar lee SECOP cada 3 horas, los adjudicados a las 5:00 y el boletín sale a las 7:30."
+        descripcion="Cuándo leyó el bot por última vez cada fuente y si algo falló. El radar lee SECOP, UNGM y OEI cada 3 horas, los adjudicados a las 5:00 y el boletín sale a las 7:30."
       />
 
       {horas != null && horas > 6 && <Aviso tono="rojo">El radar no ha leído SECOP en {Math.floor(horas)} horas. Revisa GitHub Actions y cron-job.org.</Aviso>}
@@ -45,11 +46,21 @@ export default async function EstadoRadar() {
           datos.gov.co. El radar sigue releyendo desde ese punto para recuperar lo atrasado apenas vuelva.
         </Aviso>
       )}
+      {EXTERNAS.filter((f) => e[`${f.id}_error`]).map((f) => (
+        <Aviso key={f.id}>
+          <strong>No se pudo leer {f.nombre} en la última corrida.</strong> SECOP y las demás fuentes sí se leyeron. Detalle: {String(e[`${f.id}_error`]).slice(0, 120)}
+        </Aviso>
+      ))}
       {errores.length > 0 && <Aviso tono="rojo">{errores.length} ejecuciones fallaron en las últimas 48 horas (ver la tabla).</Aviso>}
 
       <Cifras>
         <Cifra valor={hace(radar?.terminada ?? radar?.iniciada)} etiqueta="Última lectura de SECOP" tono={horas != null && horas > 6 ? "naranja" : "turquesa"} />
         <Cifra valor={e.secop2_hasta ? fechaHora(String(e.secop2_hasta)) : "—"} etiqueta="Último dato de SECOP II" tono={atraso ? "naranja" : "tinta"} detalle={atraso ? `${atraso} h de atraso` : "Al día"} />
+        <Cifra
+          valor={EXTERNAS.map((f) => (e[`${f.id}_error`] ? `${f.nombre} falló` : `${f.nombre} ${num(Number(e[`${f.id}_leidos`] ?? 0))}`)).join(" · ")}
+          etiqueta="Avisos leídos fuera de SECOP"
+          tono={EXTERNAS.some((f) => e[`${f.id}_error`]) ? "naranja" : "tinta"}
+        />
         <Cifra valor={hace(adj?.terminada ?? adj?.iniciada)} etiqueta="Última lectura de adjudicados" />
         <Cifra valor={hace(bol?.iniciada)} etiqueta="Último boletín" />
         <Cifra valor={num(errores.length)} etiqueta="Fallas en 48 h" tono={errores.length ? "naranja" : "verde"} />

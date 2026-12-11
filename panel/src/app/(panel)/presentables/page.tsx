@@ -65,7 +65,7 @@ export default async function Presentables({ searchParams }: PageProps<"/present
           { tipo: "lista", nombre: "prioridad", etiqueta: "Prioridad", opciones: [{ valor: "", texto: "Todas" }, { valor: "alta", texto: "Alta" }, { valor: "media", texto: "Media" }, { valor: "baja", texto: "Baja" }] },
           { tipo: "lista", nombre: "catalogo", etiqueta: "Catálogo", opciones: [{ valor: "", texto: "Todos" }, { valor: "si", texto: "Lo tenemos (todo o parte)" }, { valor: "alto", texto: "Lo tenemos" }, { valor: "parcial", texto: "Una parte" }, { valor: "bajo", texto: "Fuera de catálogo" }] },
           { tipo: "lista", nombre: "cierre", etiqueta: "Cierra en", opciones: [{ valor: "", texto: "Cualquier fecha" }, { valor: "3", texto: "3 días o menos" }, { valor: "7", texto: "Una semana" }] },
-          { tipo: "lista", nombre: "fuente", etiqueta: "Fuente", opciones: [{ valor: "", texto: "SECOP I y II" }, { valor: "secop2", texto: "SECOP II" }, { valor: "secop1", texto: "SECOP I" }] },
+          { tipo: "lista", nombre: "fuente", etiqueta: "Fuente", opciones: [{ valor: "", texto: "Todas" }, { valor: "secop2", texto: "SECOP II" }, { valor: "secop1", texto: "SECOP I" }, { valor: "ungm", texto: "UNGM (ONU)" }, { valor: "oei", texto: "OEI" }] },
           { tipo: "lista", nombre: "estado", etiqueta: "Seguimiento", opciones: [{ valor: "", texto: "Todos" }, ...Object.entries(ESTADO_INTERNO).map(([valor, texto]) => ({ valor, texto }))] },
           { tipo: "lista", nombre: "orden", etiqueta: "Ordenar", opciones: [{ valor: "", texto: "Recomendado" }, { valor: "cierre", texto: "Cierra primero" }, { valor: "valor", texto: "Mayor valor" }, { valor: "nuevos", texto: "Más nuevos" }] },
         ]}
@@ -98,7 +98,7 @@ export default async function Presentables({ searchParams }: PageProps<"/present
                     </div>
                   </div>
                   <div className="md:text-right">
-                    <p className="text-[16px] font-bold text-tinta">{pesosCorto(p.precio_base)}</p>
+                    <p className="text-[16px] font-bold text-tinta">{p.precio_base ? pesosCorto(p.precio_base) : "Sin precio"}</p>
                     <p className="text-[12px] text-tinta-3">{p.modalidad}</p>
                   </div>
                   <div className="md:text-right">

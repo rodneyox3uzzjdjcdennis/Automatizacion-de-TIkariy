@@ -136,7 +136,7 @@ export function Cifra({ valor, etiqueta, detalle, tono = "tinta" }: {
 }
 
 /** Solo enlaces https a dominios conocidos; lo demás no se vuelve enlace. */
-const DOMINIOS = ["secop.gov.co", "contratos.gov.co", "colombiacompra.gov.co", "datos.gov.co"];
+const DOMINIOS = ["secop.gov.co", "contratos.gov.co", "colombiacompra.gov.co", "datos.gov.co", "ungm.org", "oei.int"];
 export function urlSegura(u: string | null | undefined): string | null {
   if (!u) return null;
   try {

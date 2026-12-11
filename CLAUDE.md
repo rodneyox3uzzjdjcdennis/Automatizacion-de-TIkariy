@@ -17,6 +17,7 @@ Radar de licitaciones (`bot/`, Python), panel del CEO (`panel/`, Next.js) y base
 - **Sector:** educación y primera infancia. Entes rectores: MEN e ICBF.
 - **Compradores en SECOP:** el ICBF y sus regionales, las 97 secretarías de educación certificadas, gobernaciones y alcaldías, e Integración Social de Bogotá, Buen Comienzo de Medellín y otros programas distritales.
 - **Fuera de SECOP:** operadores del ICBF (EAS, compran con recursos de contratos de aporte), cajas de compensación (FONIÑEZ, derecho privado), Obras por Impuestos (dotación escolar por fiducia), OEI y Findeter. Ver `bot/config/fuentes_externas.yaml`.
+- **El radar lee, además de SECOP I y II:** UNGM (portal de compras de la ONU, que cubre OIM, UNICEF, PNUD, FAO…) y OEI, en `bot/radar/externas.py`. Entran por el mismo filtro y salen en el boletín y el panel con su etiqueta de fuente. No publican presupuesto (`precio_base` = 0). Findeter tiene antibots: no se salta.
 - **Tienda Virtual del Estado:** Acuerdo Marco de material pedagógico CCE-SNG-AMP-012-2026 (1.050 ítems; recibe proveedores nuevos durante toda su vigencia). El radar no lo cubre: los eventos llegan solo a proveedores inscritos.
 - **Tikariy no tiene RUP.** Las modalidades que lo exigen (selección abreviada, subasta, licitación, concurso) quedan en prioridad baja. Topes: 100 M sin RUP y 70 M en las que lo exigen; mínimo 5 M.
 

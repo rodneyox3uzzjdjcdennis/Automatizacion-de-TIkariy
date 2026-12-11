@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from radar import documentos, secop
+from radar import documentos, externas, secop
 from radar.filtro import Filtro
 
 log = logging.getLogger("radar")
@@ -105,7 +105,8 @@ def ventana_secop_ii(desde: datetime, hasta_previo: str | None) -> datetime:
 
 
 def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int | None,
-                 desde_secop2: datetime | None = None, hasta_secop2: str | None = None) -> tuple[list[dict], dict]:
+                 desde_secop2: datetime | None = None, hasta_secop2: str | None = None,
+                 existentes: set[tuple[str, str]] | None = None) -> tuple[list[dict], dict]:
     por_id: dict[str, dict] = {}
     stats = {}
     if "secop2" in fuentes:
@@ -135,6 +136,22 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
             n += 1
         stats["secop1_leidos"] = n
         log.info("SECOP I: %s registros leídos", n)
+    # Fuentes fuera de SECOP (UNGM, OEI): se leen completas en cada corrida (son pocas decenas).
+    # Si una falla, se anota y la corrida sigue con lo demás.
+    for fuente in fuentes:
+        if fuente not in externas.LECTORES:
+            continue
+        try:
+            leidos = externas.LECTORES[fuente](existentes, desde)
+        except Exception as e:
+            log.exception("No se pudo leer %s", fuente)
+            stats[f"{fuente}_error"] = str(e)[:200]
+            continue
+        for reg in leidos:
+            reg["_raw"] = reg.pop("raw", None)
+            por_id[reg["clave"]] = reg
+        stats[f"{fuente}_leidos"] = len(leidos)
+        log.info("%s: %s avisos leídos", fuente.upper(), len(leidos))
     registros = list(por_id.values())
     stats["enlaces_reparados"] = secop.reparar_enlaces(registros)
     return registros, stats
@@ -236,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Radar de licitaciones Tikariy")
     ap.add_argument("--dias", type=int, help="Leer los últimos N días (ignora la última corrida)")
     ap.add_argument("--desde", help="Fecha inicial YYYY-MM-DD (hora Colombia)")
-    ap.add_argument("--fuentes", default="secop2,secop1", help="secop2,secop1")
+    ap.add_argument("--fuentes", default="secop2,secop1,ungm,oei", help="secop2,secop1,ungm,oei")
     ap.add_argument("--sin-db", action="store_true", help="No escribir en Supabase; solo CSV")
     ap.add_argument("--max", type=int, help="Máximo de registros por fuente (para pruebas)")
     ap.add_argument("--revalidar", action="store_true",
@@ -304,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
         corrida = db.iniciar_corrida(desde, version)
 
     try:
-        registros, stats = leer_fuentes(fuentes, desde, perfil, args.max, desde_secop2, hasta_secop2)
+        existentes = db.claves_existentes() if db else set()
+        registros, stats = leer_fuentes(fuentes, desde, perfil, args.max, desde_secop2, hasta_secop2, existentes)
         if stats.get("secop2_hasta"):
             atraso = ahora - datetime.fromisoformat(stats["secop2_hasta"])
             if atraso > ATRASO_ALERTA:

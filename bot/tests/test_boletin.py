@@ -66,8 +66,9 @@ class TestBoletin(unittest.TestCase):
         self.assertEqual(filas[0][0], "Sección")
         self.assertEqual(len(filas), 1 + 7)
         self.assertEqual(filas[1][0], "Cierra pronto")
-        self.assertEqual(filas[1][7], "12500000")
-        self.assertEqual(filas[-1][7], "")
+        self.assertEqual(filas[0][2], "Fuente")
+        self.assertEqual(filas[1][8], "12500000")
+        self.assertEqual(filas[-1][8], "")
 
     def test_sale_aunque_no_haya_procesos_y_muestra_salud(self):
         asunto, html, texto, _, _ = armar([], [], 3, AHORA, horas_ultima_ok=2.2)
@@ -126,7 +127,7 @@ class TestBoletin(unittest.TestCase):
         _, html, texto, tabla, _ = armar([p], [], 3, AHORA)
         self.assertIn("14 documentos", html)
         self.assertIn("14 documentos", texto)
-        self.assertEqual(list(csv.reader(io.StringIO(tabla), delimiter=";"))[1][9], "14")
+        self.assertEqual(list(csv.reader(io.StringIO(tabla), delimiter=";"))[1][10], "14")
 
     def test_resumen_de_cada_tarjeta(self):
         self.assertEqual(_encaja("producto: kit escolar, material didactico; UNSPSC 6010; ojo: obra"),
@@ -205,7 +206,16 @@ class TestBoletin(unittest.TestCase):
 
     def test_sin_fecha_de_cierre(self):
         _, html, _, _, _ = armar([proc(1, cierre=None)], [], 3, AHORA)
-        self.assertIn("Cierre: ver en SECOP", html)
+        self.assertIn("Cierre: ver en el enlace", html)
+
+    def test_tarjeta_dice_la_fuente(self):
+        externo = proc(1) | {"fuente": "ungm", "precio_base": 0, "entidad": "IOM"}
+        _, html, texto, tabla, _ = armar([proc(2), externo], [], 3, AHORA)
+        self.assertIn("Fuente: SECOP II.", html)
+        self.assertIn("Fuente: UNGM (portal de compras de la ONU).", html)
+        self.assertIn("Sin precio", html)                       # 0 no es "$0 mil"
+        self.assertIn("UNGM", texto)
+        self.assertIn("UNGM (portal de compras de la ONU)", tabla)
 
 
 def fichas(*nombres):

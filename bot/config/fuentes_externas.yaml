@@ -1,5 +1,6 @@
 # Fuentes de contratación fuera de SECOP (I y II en datos.gov.co, que ya lee el radar).
-# Todavía NO las lee ningún código: es el inventario para decidir qué se automatiza.
+# `lector:` indica las que ya lee el radar (radar/externas.py) y salen en el boletín y el panel con su
+# etiqueta de fuente, igual que SECOP I y II. Las demás no publican procesos que se puedan leer.
 #
 # tipo:
 #   R = radar: tiene una página pública de convocatorias que se puede vigilar.
@@ -132,6 +133,7 @@ fuentes:
     url: https://www.ungm.org/Public/Notice
     tipo: [R, I]
     prioridad: 1
+    lector: ungm
     lectura: html (búsqueda por POST)
     nota: "UNICEF, UNFPA, ONU Mujeres y otras agencias. Ya hubo kits educativos y dotación para cuidado. Ver avisos no exige cuenta; ofertar exige registro básico."
     validacion: "200. La lista se carga con JavaScript (POST a /Public/Notice/Search); una petición simple sin el token de la página da 400."
@@ -142,7 +144,7 @@ fuentes:
     tipo: [R]
     prioridad: 3
     lectura: html
-    nota: "Pide registrarse en UNGM; con vigilar UNGM puede bastar."
+    nota: "Pide registrarse en UNGM. Cubierto por el lector de UNGM (publica ahí sus convocatorias)."
     validacion: "200, página estática."
 
   - id: pnud_colombia
@@ -152,6 +154,7 @@ fuentes:
     tipo: [R, I]
     prioridad: 3
     lectura: manual
+    nota: "Cubierto por el lector de UNGM: el PNUD publica ahí (12 de los 75 avisos activos del 11/12)."
     validacion: "undp.org da 403 a peticiones automáticas; Quantum exige inicio de sesión."
 
   - id: oei_colombia
@@ -160,7 +163,8 @@ fuentes:
     rss: https://oei.int/feed/
     tipo: [R]
     prioridad: 1
-    lectura: rss
+    lector: oei
+    lectura: html (el RSS sale vacío)
     nota: "Las de Colombia están en oei.int/oficinas/colombia/contrataciones/<aviso>/. Hoy casi todas son de personas (profesionales), no de bienes."
     validacion: "200; el feed RSS responde (application/rss+xml)."
 
