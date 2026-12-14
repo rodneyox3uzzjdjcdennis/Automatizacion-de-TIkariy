@@ -1,4 +1,4 @@
-// Colegios que compran por régimen especial (v_colegios, compras_colegios): ver supabase/migrations/*_colegios.sql.
+// Colegios que compran por régimen especial (v_colegios, compras_colegios): ver backend/supabase/migrations/*_colegios.sql.
 
 // Lo que compran, como lo nombra el perfil (coincidencias.producto): "papeleria", "material didactico"…
 export const LINEAS_COLEGIO: Record<string, string> = {

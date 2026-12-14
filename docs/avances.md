@@ -1,6 +1,6 @@
 # Radar Tikariy: avances
 
-Estado al **2 de diciembre de 2026**. Para la puesta en marcha y el detalle técnico, ver [bot.md](bot.md).
+Estado al **2 de diciembre de 2026**. Para la puesta en marcha y el detalle técnico, ver [backend/radar.md](backend/radar.md) y [COMO-CORRER.md](../COMO-CORRER.md).
 
 ## Qué funciona hoy
 
@@ -74,6 +74,12 @@ El primer boletín era largo y difícil de leer. Ahora tiene:
   - Datos fijos de la empresa y documentos (RUT, Cámara de Comercio, cédula, certificación bancaria…).
   - Aviso de vencimiento a los 30 días en Cámara de Comercio, certificación bancaria y parafiscales.
   - Migración `20261210000000_empresa.sql`, ya aplicada.
+
+### 10. Reorganización en backend y frontend (14/12/2026)
+- `bot/` pasó a `backend/`, `panel/` a `frontend/` y `supabase/` a `backend/supabase/`. Workflows, Dependabot y `.gitignore` apuntan a las rutas nuevas; los nombres de los workflows no cambian.
+- La CLI de Supabase se corre desde `backend/`. En Vercel, el Root Directory pasa a `frontend`.
+- Documentación nueva: [COMO-CORRER.md](../COMO-CORRER.md), [arquitectura.md](arquitectura.md), [backend/base-de-datos.md](backend/base-de-datos.md), y la guía del radar reescrita con las reglas vigentes.
+- Las bitácoras de arriba conservan las rutas que había en su fecha.
 
 ## Pendientes
 

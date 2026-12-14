@@ -90,7 +90,7 @@ export function ChipContacto({ estado }: { estado?: string | null }) {
   return <Chip tono={tono}>{ESTADO_PROVEEDOR[e] ?? e}</Chip>;
 }
 
-/** El bot marca en el motivo los procesos que exigen RUP cuando Tikariy no lo tiene (bot/config/perfil.yaml). */
+/** El bot marca en el motivo los procesos que exigen RUP cuando Tikariy no lo tiene (backend/config/perfil.yaml). */
 export function requiereRup(motivo: string | null | undefined) {
   return !!motivo && motivo.startsWith("requiere RUP");
 }

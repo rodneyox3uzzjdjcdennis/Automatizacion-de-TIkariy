@@ -77,7 +77,7 @@ export function requisitosHabituales(modalidad: string | null | undefined, fuent
   return { nota: "Modalidad sin requisitos típicos definidos: revisa la invitación.", lista: [...BASICOS, ANTECEDENTES] };
 }
 
-// Tipos de documento que publica SECOP II (los clasifica el bot por nombre: bot/radar/documentos.py).
+// Tipos de documento que publica SECOP II (los clasifica el bot por nombre: backend/radar/documentos.py).
 export const ORDEN_DOCUMENTOS = [
   "pliego_invitacion", "estudio_previo", "anexos_formatos", "adenda", "analisis_sector", "riesgos",
   "presupuestal", "acto_apertura", "evaluacion", "cotizacion", "otro",

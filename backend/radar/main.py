@@ -60,7 +60,7 @@ def procesar(registros: list[dict], filtro: Filtro, ahora: datetime) -> tuple[li
     return procesos, analisis
 
 
-# Columnas NOT NULL de public.procesos (ver supabase/migrations). Un registro sin ellas tumbaría el lote entero.
+# Columnas NOT NULL de public.procesos (ver backend/supabase/migrations). Un registro sin ellas tumbaría el lote entero.
 OBLIGATORIOS = ("id_proceso", "referencia", "nombre", "modalidad", "estado", "precio_base",
                 "fecha_publicacion", "fecha_ultima_publicacion", "url")
 

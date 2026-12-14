@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: bot
+        working-directory: backend
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: bot/requirements.txt
+          cache-dependency-path: backend/requirements.txt
 
       - run: pip install -r requirements.txt
 
@@ -65,7 +65,7 @@ jobs:
         with:
           name: adjudicados-${{ github.run_number }}
           path: |
-            bot/salida/adjudicados_*.csv
-            bot/salida/colegios_*.csv
+            backend/salida/adjudicados_*.csv
+            backend/salida/colegios_*.csv
           retention-days: 14
           if-no-files-found: ignore

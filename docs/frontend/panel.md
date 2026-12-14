@@ -1,6 +1,6 @@
 # Panel web: instalación y blindaje
 
-Next.js 16 en `panel/`, Supabase Auth, desplegado en Vercel como `panel.tikariy.co`.
+Next.js 16 en [`frontend/`](../../frontend), Supabase Auth, pensado para Vercel como `panel.tikariy.co`. Volver al [README](../../README.md); para correrlo en local, ver [COMO-CORRER.md](../../COMO-CORRER.md).
 
 ## Capas de seguridad
 
@@ -27,7 +27,7 @@ Next.js 16 en `panel/`, Supabase Auth, desplegado en Vercel como `panel.tikariy.
 npx supabase db push --remote --yes
 ```
 
-Aplica `supabase/migrations/20261207000000_seguridad_panel.sql`. El bot no se afecta porque usa la service_role.
+Se corre desde `backend/`. Aplica `backend/supabase/migrations/20261207000000_seguridad_panel.sql`. El bot no se afecta porque usa la service_role.
 
 ### 2. Ajustes de Auth en Supabase (Dashboard → Authentication)
 
@@ -62,10 +62,10 @@ Para quitar a alguien: `delete from public.equipo where user_id = ...`, y ademá
 
 ### 4. Proyecto en Vercel (en la cuenta donde ya vive tikariy.co)
 
-1. El dueño de la cuenta de GitHub `rodneyox3uzzjdjcdennis` instala la app de Vercel en ese repo, **solo en ese repo**, no en todos.
+1. El dueño de la cuenta de GitHub del repositorio instala la app de Vercel en ese repo, **solo en ese repo**, no en todos.
 2. Vercel → Add New → Project → importar el repo:
-   - **Root Directory**: `panel`.
-   - Framework: Next.js. Lo demás sale de `panel/vercel.json`.
+   - **Root Directory**: `frontend`. Si el proyecto ya existía con `panel`, cambiarlo en Settings → Build and Deployment antes del siguiente push.
+   - Framework: Next.js. Lo demás sale de `frontend/vercel.json`.
 3. **Settings → Environment Variables**, solo para Production y Preview:
    - `SUPABASE_URL` = `https://zivxdqkyelysofpvznhp.supabase.co`
    - `SUPABASE_PUBLISHABLE_KEY` = la publishable (`sb_publishable_…`) o la anon.
@@ -90,7 +90,7 @@ Para quitar a alguien: `delete from public.equipo where user_id = ...`, y ademá
 ## Desarrollo local
 
 ```bash
-cd panel
+cd frontend
 cp .env.example .env.local   # completar la clave publishable
 npm ci
 npm run dev                  # http://localhost:3000

@@ -102,7 +102,7 @@ export const VEREDICTO: Record<string, string> = {
 
 export const FUENTE: Record<string, string> = { secop2: "SECOP II", secop1: "SECOP I", ungm: "UNGM (ONU)", oei: "OEI" };
 
-/** Fuentes fuera de SECOP (ver bot/radar/externas.py): no aplica la Ley 80 ni publican precio. */
+/** Fuentes fuera de SECOP (ver backend/radar/externas.py): no aplica la Ley 80 ni publican precio. */
 export function esExterna(fuente: string | null | undefined) {
   return !!fuente && fuente !== "secop1" && fuente !== "secop2";
 }
