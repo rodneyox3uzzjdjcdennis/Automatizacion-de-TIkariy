@@ -7,6 +7,7 @@ import { Aviso, Chip, Cifra, Cifras, Encabezado, Seccion, Vacio } from "@/compon
 export const metadata: Metadata = { title: "Estado del radar" };
 
 const EXTERNAS = [{ id: "ungm", nombre: "UNGM" }, { id: "oei", nombre: "OEI" }];
+const SECOP = [{ id: "secop2", nombre: "SECOP II" }, { id: "secop1", nombre: "SECOP I" }];
 const TIPO: Record<string, string> = { radar: "Lectura de SECOP y otras fuentes", adjudicados: "Adjudicados", colegios: "Compras de colegios", boletin: "Boletín" };
 
 function resumen(c: Corrida) {
@@ -47,6 +48,12 @@ export default async function EstadoRadar() {
           datos.gov.co. El radar sigue releyendo desde ese punto para recuperar lo atrasado apenas vuelva.
         </Aviso>
       )}
+      {SECOP.filter((f) => e[`${f.id}_error`]).map((f) => (
+        <Aviso key={f.id}>
+          <strong>No se pudo leer {f.nombre} en la última corrida.</strong> datos.gov.co no respondió; la próxima corrida vuelve a leer lo que faltó. Detalle:{" "}
+          {String(e[`${f.id}_error`]).slice(0, 120)}
+        </Aviso>
+      ))}
       {EXTERNAS.filter((f) => e[`${f.id}_error`]).map((f) => (
         <Aviso key={f.id}>
           <strong>No se pudo leer {f.nombre} en la última corrida.</strong> SECOP y las demás fuentes sí se leyeron. Detalle: {String(e[`${f.id}_error`]).slice(0, 120)}

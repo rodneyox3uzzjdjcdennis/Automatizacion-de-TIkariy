@@ -32,9 +32,10 @@ import yaml
 
 from radar.filtro import normalizar_texto
 from radar.main import COLOMBIA, RAIZ, ahora_colombia
+from radar.secop import enlace_secop_ii
 
 log = logging.getLogger("radar.boletin")
-CAMPOS = ("id,fuente,id_proceso,nivel,puntaje,entidad,departamento,ciudad,nombre,descripcion,modalidad,precio_base,"
+CAMPOS = ("id,fuente,id_proceso,referencia,nivel,puntaje,entidad,departamento,ciudad,nombre,descripcion,modalidad,precio_base,"
           "fecha_publicacion,fecha_cierre,url,motivo,primera_vez_visto,notificado,documentos,documentos_por_tipo")
 CAMPOS_ADJ = ("id,proveedor,documento_proveedor,tipo_empresa,es_pyme,correo,telefono,entidad,departamento,ciudad,"
               "objeto,modalidad,valor,fecha_firma,fecha_fin,url,nivel,puntaje,motivo,notificado")
@@ -384,6 +385,11 @@ def _tarjeta_proceso(p: dict, ahora: datetime) -> str:
     else:
         resumen.append("No publica la fecha de cierre: revísala en el enlace.")
     resumen.append(escape(_encaja(p.get("motivo"), f"{p.get('nombre') or ''} {p.get('descripcion') or ''}")))
+    if p.get("fuente") == "secop2" and p.get("referencia"):
+        # SECOP II a veces abre su buscador en vez del proceso: con la referencia se encuentra en un paso.
+        resumen.append(f"Referencia en SECOP II: <strong>{escape(p['referencia'])}</strong> "
+                       "(si el enlace abre el buscador, pégala ahí).")
+    p = {**p, "url": enlace_secop_ii(p.get("url"))}
     texto, fondo, color = _cuando_cierra(p.get("fecha_cierre"), ahora)
     pie = _chip(texto, fondo, color) + (_chip(_docs(p), enlace=p.get("url")) if _docs(p) else "")
     return _tarjeta(COLOR.get(p.get("nivel") or "baja", GRIS), _valor_corto(p.get("precio_base")),
@@ -416,7 +422,7 @@ def _tarjeta_adjudicado(c: dict, ahora: datetime) -> str:
                escape(_encaja(c.get("motivo"), c.get("objeto") or ""))]
     return _tarjeta(COLOR.get(c.get("nivel") or "baja", GRIS), _valor_corto(c.get("valor")),
                     _chip_prioridad(c.get("nivel")),
-                    _enlace(c.get("url"), escape(_recortar(_suavizar(c.get("proveedor"), titulo=True), 55))),
+                    _enlace(enlace_secop_ii(c.get("url")), escape(_recortar(_suavizar(c.get("proveedor"), titulo=True), 55))),
                     resumen, _contacto(c), _bloque_catalogo(c, adjudicado=True))
 
 
@@ -506,7 +512,7 @@ def _csv(nuevos: list[dict], pronto: list[dict]) -> str:
                         _cierre(p.get("fecha_cierre")),
                         "" if p.get("precio_base") in (None, "") else f"{float(p['precio_base']):.0f}",
                         p.get("modalidad") or "", p.get("documentos") or 0, _veredicto_texto(p), _cobertura(p),
-                        ", ".join(_fichas(p)), p.get("url") or ""])
+                        ", ".join(_fichas(p)), enlace_secop_ii(p.get("url")) or ""])
     return salida.getvalue()
 
 
@@ -613,7 +619,9 @@ La lista completa va en los dos Excel adjuntos.
             out.append("  " + " · ".join(filter(None, detalle)))
             if _veredicto_texto(p):
                 out.append("  Catálogo: " + " · ".join(filter(None, [_veredicto_texto(p), ", ".join(_fichas(p))])))
-            out.append(f"  {p.get('url') or ''}")
+            if p.get("fuente") == "secop2" and p.get("referencia"):
+                out.append(f"  Referencia en SECOP II: {p['referencia']}")
+            out.append(f"  {enlace_secop_ii(p.get('url')) or ''}")
         if len(filas) > maximo:
             out.append(f"+ {len(filas) - maximo} más en el Excel de presentables")
         return out + [""]

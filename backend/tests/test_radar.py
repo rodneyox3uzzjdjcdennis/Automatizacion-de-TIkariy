@@ -266,8 +266,17 @@ class TestRepararEnlaces(unittest.TestCase):
             self.assertEqual(secop.reparar_enlaces(regs), 2)
         finally:
             secop.consultar = original
-        self.assertEqual([r["url"] for r in regs], [self.NTC + "1", self.NTC + "1", self.NTC + "2", self.LOGIN])
+        self.assertEqual([r["url"] for r in regs],
+                         [self.NTC + "1", self.NTC + "1", secop.enlace_secop_ii(self.NTC + "2"), self.LOGIN])
         self.assertEqual(llamadas, ["id_del_portafolio in ('CO1.BDOS.2', 'CO1.BDOS.3')"])   # el 1 no se consulta
+
+    def test_enlace_limpio_sin_vista_emergente(self):
+        sucio = self.NTC + "11175807&isFromPublicArea=True&isModal=true&asPopupView=true"
+        self.assertEqual(secop.enlace_secop_ii(sucio),
+                         "https://community.secop.gov.co/Public/Tendering/OpportunityDetail/Index"
+                         "?noticeUID=CO1.NTC.11175807&isFromPublicArea=True&isModal=False")
+        self.assertEqual(secop.enlace_secop_ii(self.LOGIN), self.LOGIN)      # sin noticeUID queda igual
+        self.assertIsNone(secop.enlace_secop_ii(None))
 
 
 if __name__ == "__main__":

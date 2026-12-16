@@ -114,14 +114,20 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
         inicio = desde_secop2 or desde
         hasta = hasta_secop2
         excl = perfil["modalidades"].get("excluir_en_consulta_secop_ii", [])
-        for f in secop.leer_secop_ii(inicio, excl, max_registros=max_reg):
-            reg = secop.normalizar_secop_ii(f)
-            reg["_raw"] = f
-            por_id[reg["clave"]] = reg            # si hay duplicados, gana la última versión
-            n += 1
-            fecha = reg.get("fecha_ultima_publicacion")
-            if fecha and (not hasta or fecha > hasta):
-                hasta = fecha
+        # Si datos.gov.co sigue caído tras los reintentos, se anota y la corrida sigue: la próxima
+        # vuelve a leer desde secop2_hasta (heredado) y el atraso lo muestra el panel.
+        try:
+            for f in secop.leer_secop_ii(inicio, excl, max_registros=max_reg):
+                reg = secop.normalizar_secop_ii(f)
+                reg["_raw"] = f
+                por_id[reg["clave"]] = reg            # si hay duplicados, gana la última versión
+                n += 1
+                fecha = reg.get("fecha_ultima_publicacion")
+                if fecha and (not hasta or fecha > hasta):
+                    hasta = fecha
+        except Exception as e:
+            log.exception("No se pudo leer SECOP II")
+            stats["secop2_error"] = str(e)[:200]
         stats["secop2_leidos"] = n
         stats["secop2_desde"] = inicio.isoformat(timespec="minutes")
         if hasta:
@@ -129,11 +135,15 @@ def leer_fuentes(fuentes: list[str], desde: datetime, perfil: dict, max_reg: int
         log.info("SECOP II: %s registros leídos desde %s (último dato del dataset: %s)", n, inicio, hasta or "—")
     if "secop1" in fuentes:
         n = 0
-        for f in secop.leer_secop_i(desde, max_registros=max_reg):
-            reg = secop.normalizar_secop_i(f)
-            reg["_raw"] = f
-            por_id[reg["clave"]] = reg
-            n += 1
+        try:
+            for f in secop.leer_secop_i(desde, max_registros=max_reg):
+                reg = secop.normalizar_secop_i(f)
+                reg["_raw"] = f
+                por_id[reg["clave"]] = reg
+                n += 1
+        except Exception as e:
+            log.exception("No se pudo leer SECOP I")
+            stats["secop1_error"] = str(e)[:200]
         stats["secop1_leidos"] = n
         log.info("SECOP I: %s registros leídos", n)
     # Fuentes fuera de SECOP (UNGM, OEI): se leen completas en cada corrida (son pocas decenas).

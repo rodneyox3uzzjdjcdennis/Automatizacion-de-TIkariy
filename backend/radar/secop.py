@@ -40,6 +40,11 @@ ESTADOS_ABIERTOS_SECOP_I = (
 # ---------------------------------------------------------------------------
 # Cliente Socrata
 # ---------------------------------------------------------------------------
+# datos.gov.co a veces responde 500/503 por uno o dos minutos: se espera hasta unos 4 min.
+INTENTOS = 6
+ESPERAS = (5, 15, 30, 60, 90)
+
+
 def _soql_lista(valores: list[str] | tuple[str, ...]) -> str:
     return ", ".join("'" + v.replace("'", "''") + "'" for v in valores)
 
@@ -58,7 +63,7 @@ def consultar(dataset: str, where: str, orden: str, sesion: requests.Session | N
     leidos = 0
     while True:
         params = {"$where": where, "$order": orden, "$limit": pagina, "$offset": offset}
-        for intento in range(4):
+        for intento in range(INTENTOS):
             try:
                 r = sesion.get(f"{BASE}/{dataset}.json", params=params, headers=headers, timeout=90)
                 if r.status_code in (429, 500, 502, 503, 504):
@@ -67,11 +72,11 @@ def consultar(dataset: str, where: str, orden: str, sesion: requests.Session | N
                 filas = r.json()
                 break
             except (requests.RequestException, ValueError) as e:
-                espera = 5 * (intento + 1)
+                espera = ESPERAS[min(intento, len(ESPERAS) - 1)]
                 log.warning("Fallo consultando %s (offset %s): %s. Reintento en %ss", dataset, offset, e, espera)
                 time.sleep(espera)
         else:
-            raise RuntimeError(f"No se pudo consultar {dataset} tras 4 intentos")
+            raise RuntimeError(f"No se pudo consultar {dataset} tras {INTENTOS} intentos")
 
         for fila in filas:
             yield fila
@@ -121,6 +126,17 @@ def enlace_publico(url: str | None) -> bool:
     return bool(url) and "noticeUID=" in url
 
 
+def enlace_secop_ii(url: str | None) -> str | None:
+    """Deja el enlace de SECOP II en la forma que usa su buscador público. datos.gov.co trae muchos con
+    isModal=true&asPopupView=true (la vista de ventana emergente), que abiertos sueltos terminan en la
+    página de búsqueda."""
+    m = re.search(r"noticeUID=(CO1\.NTC\.\d+)", url or "")
+    if not m:
+        return url
+    return ("https://community.secop.gov.co/Public/Tendering/OpportunityDetail/Index"
+            f"?noticeUID={m.group(1)}&isFromPublicArea=True&isModal=False")
+
+
 def reparar_enlaces(registros: list[dict], **kw) -> int:
     """datos.gov.co trae en algunas filas de SECOP II el enlace de inicio de sesión
     (community.secop.gov.co/STS/Users/Login/Index) en vez del proceso: al darle clic se abre el portal
@@ -138,7 +154,7 @@ def reparar_enlaces(registros: list[dict], **kw) -> int:
         where = f"id_del_portafolio in ({_soql_lista(faltan[i:i + 100])})"
         try:
             for f in consultar(DATASET_SECOP_II, where, "id_del_portafolio", **kw):
-                url = _txt(f.get("urlproceso"))
+                url = enlace_secop_ii(_txt(f.get("urlproceso")))
                 if enlace_publico(url):
                     buenos.setdefault(f["id_del_portafolio"], url)
         except Exception as e:      # sin esto el radar sigue: el enlace queda como venía
@@ -259,7 +275,7 @@ def normalizar_secop_ii(f: dict) -> dict:
         "fecha_cierre": _fecha(f.get("fecha_de_recepcion_de")),
         "unspsc_principal": unspsc(f.get("codigo_principal_de_categoria")),
         "unspsc_adicionales": unspsc_lista(f.get("categorias_adicionales")),
-        "url": _txt(f.get("urlproceso")),
+        "url": enlace_secop_ii(_txt(f.get("urlproceso"))),
         "proveedores_interesados": _int(f.get("proveedores_que_manifestaron")),
         "respuestas": _int(f.get("respuestas_al_procedimiento")),
         "adjudicado": str(f.get("adjudicado", "")).strip().lower() == "si",
@@ -335,7 +351,7 @@ def normalizar_contrato(f: dict) -> dict:
         "fecha_inicio": _fecha(f.get("fecha_de_inicio_del_contrato")),
         "fecha_fin": _fecha(f.get("fecha_de_fin_del_contrato")),
         "unspsc_principal": unspsc(f.get("codigo_de_categoria_principal")),
-        "url": _txt(f.get("urlproceso")),
+        "url": enlace_secop_ii(_txt(f.get("urlproceso"))),
     }
 
 
